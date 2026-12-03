@@ -72,7 +72,7 @@
               "description": "Recommendation performance, per placement and per product",
               "prompt": "How are my recommendations performing, and which books do they work best on?",
               "tools_triggered": "get_recommendation_performance, get_top_recommended_items",
-              "expected_behavior": "Reports, over the last days, the blocks served, product impressions, clicks, click-through rate and the purchases and revenue (in USD, as sent by the demo store) attributed to each placement, then the books recommendations worked best on, ranked by clicks then purchases. The demo account is on the Pro plan, so the per-product report is included."
+              "expected_behavior": "Reports, over the last days, the blocks served, product impressions, clicks, click-through rate and the purchases and revenue (in USD, as sent by the demo store) attributed to each placement, then the books recommendations worked best on, ranked by clicks then purchases. The per-product report is included on every plan."
             },
             {
               "description": "Create a placement (write action)",

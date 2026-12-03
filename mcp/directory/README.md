@@ -42,8 +42,8 @@ accès par e-mail pendant la revue « Verified » ; OpenAI dans le formulaire **
 figure nulle part dans ce dépôt (public).
 
 - Adresse : `demo@likyly.com` (alias à créer chez OVH vers la boîte du support).
-- Contenu (en place depuis le 2026-11-23, workspace `li_fa6bb43c557f4dd3`, forfait **Pro** pour que les statistiques
-  par produit répondent) : un catalogue **books** (20 livres en anglais, CSV par URL publique :
+- Contenu (en place depuis le 2026-11-23, workspace `li_fa6bb43c557f4dd3`, forfait **Pro** ; les statistiques
+  par produit répondent sur tous les forfaits, Pro n'ajoute que l'historique de 90 jours) : un catalogue **books** (20 livres en anglais, CSV par URL publique :
   `https://www.likyly.com/demo-data/books.csv`, images sur le même site) et deux emplacements : **You may also like** (`pdp-you-may-also-like`, fiche produit, contenu similaire,
   4 livres) et **Recommended for you** (`home-for-you`, accueil, auto, 4 livres). Une clé publique de site
   « Demo site » (publique par nature, gardée : la révoquer ferait dire à la santé des emplacements qu'aucun appel

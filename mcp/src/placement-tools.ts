@@ -46,7 +46,7 @@ export function createLikylyPlacementTools(server: McpServer, client: LikylyClie
   });
   const businessRules = z.object({
     exclude_current_item: z.boolean().optional().describe("Default true - never recommend the item the visitor is already looking at back to itself."),
-    unknown_current_item: z.enum(["empty", "popular"]).optional().describe("Default 'empty' - on a product page whose product is not in the catalog (not synced, beyond the plan's product limit), return nothing (strategy_used 'none') instead of unrelated popular items; 'popular' shows those."),
+    unknown_current_item: z.enum(["empty", "popular"]).optional().describe("Default 'empty' - on a product page whose product is not in the catalog (not synced, or beyond the catalog size guard, the same on every plan), return nothing (strategy_used 'none') instead of unrelated popular items; 'popular' shows those."),
     exclude_cart_items: z.boolean().optional().describe("Never recommend an item already in the cart - suits a cart cross-sell placement."),
     exclude_purchased_items: z.boolean().optional().describe("Default true - never recommend to a signed-in visitor (user_id) an item they already bought; false for products bought again and again (consumables, refills)."),
     one_per_group: z.boolean().optional().describe("One item per model: items sharing the same group_by property count once, and the current item's model is left out (its other colours or sizes are already on its page). For catalogs where each colour or size is its own product."),
