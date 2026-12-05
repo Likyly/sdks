@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/Likyly/sdks/compare/typescript-v1.2.0...typescript-v1.3.0) (2026-12-05)
+
+
+### Features
+
+* **typescript:** `userToken` next to every `userId` (recommendations, events, identify, placement contexts), and `signUserId(secretKey, userId)` to compute it on your server - with the public key, LIKYLY answers for a named customer only with it ([69d06a5](https://github.com/Likyly/sdks/commit/69d06a5))
+
 ## [1.2.0](https://github.com/Likyly/sdks/compare/typescript-v1.1.4...typescript-v1.2.0) (2026-11-20)
 
 
