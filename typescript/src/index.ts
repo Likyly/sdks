@@ -16,4 +16,5 @@ export {
 } from "./errors.js";
 export type { RecommendCacheOptions } from "./recommend-cache.js";
 export { SDK_VERSION } from "./version.js";
+export { signUserId } from "./sign.js";
 export type * from "./types.js";

@@ -34,6 +34,7 @@ export class RecommendationsResource {
       path: "/getRec",
       body: compact({
         user_id: request.userId !== undefined ? requireId(request.userId, "userId") : undefined,
+        user_token: request.userToken,
         session_id: request.sessionId !== undefined ? requireId(request.sessionId, "sessionId") : undefined,
         item_id: request.itemId !== undefined ? requireId(request.itemId, "itemId") : undefined,
         viewed_item_ids: request.viewedItemIds?.map((id) => requireId(id, "viewedItemIds[]")),
@@ -62,13 +63,13 @@ export class RecommendationsResource {
 
   /** Collaborative filtering: what users with similar histories liked. Needs a trained model. */
   async collaborative(opts: CollaborativeOptions, options?: RequestOptions): Promise<RecommendationResponse> {
-    return this.advanced(`/getRec/collaborative/${encodeSegment(requirePathSafeId(opts.userId, "userId"))}/${limitOf(opts)}`, opts, {}, options);
+    return this.advanced(`/getRec/collaborative/${encodeSegment(requirePathSafeId(opts.userId, "userId"))}/${limitOf(opts)}`, opts, { user_token: opts.userToken }, options);
   }
 
   /** Similar items, personalized for a user. `alpha` (0-1) weighs the collaborative signal against content similarity. */
   async hybrid(opts: HybridOptions, options?: RequestOptions): Promise<RecommendationResponse> {
     const path = `/getRec/hybrid/${encodeSegment(requirePathSafeId(opts.userId, "userId"))}/${encodeSegment(requirePathSafeId(opts.itemId, "itemId"))}/${limitOf(opts)}`;
-    return this.advanced(path, opts, { alpha: opts.alpha }, options);
+    return this.advanced(path, opts, { alpha: opts.alpha, user_token: opts.userToken }, options);
   }
 
   /**
@@ -80,7 +81,7 @@ export class RecommendationsResource {
     const hasUser = opts.userId !== undefined;
     if (hasList === hasUser) throw new ValidationError("session() needs either viewedItemIds or userId (exactly one)");
     if (hasUser) {
-      return this.advanced(`/getRec/sessionForUser/${encodeSegment(requirePathSafeId(opts.userId, "userId"))}/${limitOf(opts)}`, opts, {}, options);
+      return this.advanced(`/getRec/sessionForUser/${encodeSegment(requirePathSafeId(opts.userId, "userId"))}/${limitOf(opts)}`, opts, { user_token: opts.userToken }, options);
     }
     const ids = (opts.viewedItemIds ?? []).map((id) => requireId(id, "viewedItemIds[]"));
     if (ids.length === 0) throw new ValidationError("viewedItemIds must contain at least one item id");

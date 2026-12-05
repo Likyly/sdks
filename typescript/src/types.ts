@@ -79,6 +79,12 @@ export interface BatchResult {
 export interface EventInput {
   itemId: string;
   userId?: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
   /** Anonymous visitor / browsing session - no login needed. */
   sessionId?: string;
   /** The `recommendationId` of the recommendation that surfaced this item - enables attribution. */
@@ -120,6 +126,12 @@ export interface EventBatchResult {
 export interface IdentifyInput {
   userId: string;
   sessionId: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
 }
 
 export interface IdentifyResult {
@@ -132,6 +144,12 @@ export interface IdentifyResult {
 /** Send whatever you know: LIKYLY chooses the best strategy. All fields are optional. */
 export interface RecommendationRequest {
   userId?: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
   sessionId?: string;
   /** The item being looked at (e.g. the product page). */
   itemId?: string;
@@ -195,9 +213,21 @@ export interface SimilarOptions extends AdvancedBase {
 }
 export interface CollaborativeOptions extends AdvancedBase {
   userId: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
 }
 export interface HybridOptions extends AdvancedBase {
   userId: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
   itemId: string;
   /** Weight of the collaborative signal against content similarity: 0 = pure content, 1 = pure collaborative (default 0.5). */
   alpha?: number;
@@ -206,6 +236,12 @@ export interface HybridOptions extends AdvancedBase {
 export interface SessionOptions extends AdvancedBase {
   viewedItemIds?: string[];
   userId?: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
 }
 
 // ---- Placements --------------------------------------------------------------------------------
@@ -224,6 +260,12 @@ export interface PlacementContext {
   collectionId?: string;
   /** Identified visitor. */
   userId?: string;
+  /**
+   * With the public key: the signature of `userId` your server computed with `signUserId(secretKey,
+   * userId)` - without it, a workspace whose integration signs treats the visitor as anonymous.
+   * Never needed with the secret key.
+   */
+  userToken?: string;
   /** Stable anonymous visitor id - used like `sessionId` when `sessionId` is omitted. See `LikylySession`. */
   anonymousId?: string;
   /** Anonymous browsing session. */

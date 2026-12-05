@@ -61,6 +61,7 @@ function contextBody(context: PlacementContext | undefined): Record<string, unkn
     category_id: context.categoryId,
     collection_id: context.collectionId,
     user_id: context.userId,
+    user_token: context.userToken,
     anonymous_id: context.anonymousId,
     session_id: context.sessionId,
     cart_item_ids: context.cartItemIds,

@@ -99,7 +99,7 @@ export class EventsResource {
     const res = await this.http.request<{ linked_interactions: number }>({
       method: "POST",
       path: "/events/identify",
-      body: { user_id: userId, session_id: sessionId },
+      body: compact({ user_id: userId, session_id: sessionId, user_token: input.userToken }),
       idempotent: true, // only ever reassigns not-yet-attributed rows - replaying is harmless
       options,
     });
@@ -138,6 +138,7 @@ function eventBody(event: EventInput): Record<string, unknown> {
   return compact({
     event_id: event.eventId,
     user_id: event.userId,
+    user_token: event.userToken,
     session_id: event.sessionId,
     item_id: itemId,
     recommendation_id: event.recommendationId,

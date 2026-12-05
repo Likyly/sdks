@@ -80,10 +80,10 @@ export class LikylySession {
    * there is no anonymous id yet (a no-op). Both `userId` and the anonymous id remain fine to
    * keep sending together afterwards - this doesn't need to be the last time you use either.
    */
-  async identify(likyly: Pick<Likyly, "events">, userId: string): Promise<IdentifyResult | undefined> {
+  async identify(likyly: Pick<Likyly, "events">, userId: string, userToken?: string): Promise<IdentifyResult | undefined> {
     const sessionId = this.getAnonymousId();
     if (!sessionId) return undefined;
-    return likyly.events.identify({ userId, sessionId });
+    return likyly.events.identify(userToken === undefined ? { userId, sessionId } : { userId, sessionId, userToken });
   }
 }
 
