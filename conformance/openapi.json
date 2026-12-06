@@ -1483,7 +1483,7 @@
                 "type": "null"
               }
             ],
-            "description": "Developer key: a preview, its first and last characters (\"lk_y2CU…GTs\") - never the key.",
+            "description": "Developer key: a preview, its first and last characters (\"lk_y2CU\u2026GTs\") - never the key.",
             "title": "Hint"
           },
           "kind": {
@@ -1808,6 +1808,18 @@
       },
       "AnalyticsRevenue": {
         "properties": {
+          "confirmed_purchases": {
+            "default": 0,
+            "description": "Of `purchases`, the ones the store's server sent (secret key: the Shopify app's order webhook, the WordPress plugin, your backend). The others were only declared by a browser, with the public key.",
+            "title": "Confirmed Purchases",
+            "type": "integer"
+          },
+          "confirmed_revenue": {
+            "default": 0.0,
+            "description": "The revenue of `confirmed_purchases`.",
+            "title": "Confirmed Revenue",
+            "type": "number"
+          },
           "purchases": {
             "title": "Purchases",
             "type": "integer"
@@ -2671,6 +2683,12 @@
       "ClientUsageSummary": {
         "description": "Account-wide (not per-product_type) quota numbers for the self-service dashboard -\nseparate from ModelStatus, which is inherently scoped to one product_type. Backs the\nworkspace view: how many catalogs/products this account has connected/pushed, and how\nmany its plan allows - free is 50 orders a month / 1 catalog / 1 data source, Pro raises\nthem. `order_count` is the orders sent to LIKYLY this calendar month (UTC), test orders\n(properties.test) left out; past `order_limit` nothing is cut, Pro is just needed.",
         "properties": {
+          "confirmed_order_count": {
+            "default": 0,
+            "description": "Of `order_count`, the orders the store's server sent (secret key); the others were only declared by a browser (public key).",
+            "title": "Confirmed Order Count",
+            "type": "integer"
+          },
           "data_source_count": {
             "title": "Data Source Count",
             "type": "integer"
@@ -3267,7 +3285,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `lk_Ab3x…9QpL`. Null for keys issued before previews existed.",
+            "description": "Non-secret preview, e.g. `lk_Ab3x\u20269QpL`. Null for keys issued before previews existed.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -3374,7 +3392,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `lk_Ab3x…9QpL`. Null for keys issued before previews existed.",
+            "description": "Non-secret preview, e.g. `lk_Ab3x\u20269QpL`. Null for keys issued before previews existed.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -3624,6 +3642,22 @@
             ],
             "title": "User Id"
           },
+          "user_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the public key, the signature of `user_id` your server computed: HMAC-SHA256 of user_id, keyed with the SHA-256 (hex) of your secret key - the SDKs' signUserId. Without it, a workspace whose integration signs treats the visitor as anonymous. Never needed with the secret key.",
+            "examples": [
+              "3f0c...e19a"
+            ],
+            "title": "User Token"
+          },
           "work_id": {
             "anyOf": [
               {
@@ -3872,6 +3906,22 @@
               "user_123"
             ],
             "title": "User Id"
+          },
+          "user_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the public key, the signature of `user_id` your server computed: HMAC-SHA256 of user_id, keyed with the SHA-256 (hex) of your secret key - the SDKs' signUserId. Without it, a workspace whose integration signs treats the visitor as anonymous. Never needed with the secret key.",
+            "examples": [
+              "3f0c...e19a"
+            ],
+            "title": "User Token"
           },
           "work_id": {
             "anyOf": [
@@ -4344,6 +4394,22 @@
             ],
             "description": "Your own identifier, as a string. Integers are still accepted for backward compatibility and are converted to their decimal string.",
             "title": "User Id"
+          },
+          "user_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the public key, the signature of `user_id` your server computed: HMAC-SHA256 of user_id, keyed with the SHA-256 (hex) of your secret key - the SDKs' signUserId. Without it, a workspace whose integration signs treats the visitor as anonymous. Never needed with the secret key.",
+            "examples": [
+              "3f0c...e19a"
+            ],
+            "title": "User Token"
           }
         },
         "required": [
@@ -5011,6 +5077,22 @@
         "title": "ModelVersion",
         "type": "object"
       },
+      "OAuthGrantRequest": {
+        "properties": {
+          "access": {
+            "default": "write",
+            "description": "\"read\": the assistant sees catalogs, placements and figures. \"write\": it may also connect catalogs and change placements.",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "title": "Access",
+            "type": "string"
+          }
+        },
+        "title": "OAuthGrantRequest",
+        "type": "object"
+      },
       "Placement": {
         "properties": {
           "audience": {
@@ -5413,6 +5495,22 @@
             ],
             "description": "Identified visitor.",
             "title": "User Id"
+          },
+          "user_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the public key, the signature of `user_id` your server computed: HMAC-SHA256 of user_id, keyed with the SHA-256 (hex) of your secret key - the SDKs' signUserId. Without it, a workspace whose integration signs treats the visitor as anonymous. Never needed with the secret key.",
+            "examples": [
+              "3f0c...e19a"
+            ],
+            "title": "User Token"
           }
         },
         "title": "PlacementContext",
@@ -5664,7 +5762,7 @@
         "type": "object"
       },
       "PlacementHealthOut": {
-        "description": "The brief's checklist (✓ recommendations requested / ⚠ add_to_cart not received / ✗\npurchases not received, ...), as structured data - an MCP tool renders the symbols, this\nendpoint just reports facts, counted over the last `window_hours`.",
+        "description": "The brief's checklist (\u2713 recommendations requested / \u26a0 add_to_cart not received / \u2717\npurchases not received, ...), as structured data - an MCP tool renders the symbols, this\nendpoint just reports facts, counted over the last `window_hours`.",
         "properties": {
           "checks": {
             "items": {
@@ -6338,6 +6436,18 @@
             "title": "Purchases",
             "type": "integer"
           },
+          "purchases_browser_only": {
+            "default": 0,
+            "description": "Of those, the ones only a browser declared (public key), never confirmed by the store's server.",
+            "title": "Purchases Browser Only",
+            "type": "integer"
+          },
+          "purchases_confirmed": {
+            "default": 0,
+            "description": "Of those, the ones the store's server sent (secret key) - or confirmed, when the browser sent them first.",
+            "title": "Purchases Confirmed",
+            "type": "integer"
+          },
           "purchases_with_price": {
             "description": "Of those, the ones whose `properties.price` is a number.",
             "title": "Purchases With Price",
@@ -6760,6 +6870,22 @@
             ],
             "title": "User Id"
           },
+          "user_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With the public key, the signature of `user_id` your server computed: HMAC-SHA256 of user_id, keyed with the SHA-256 (hex) of your secret key - the SDKs' signUserId. Without it, a workspace whose integration signs treats the visitor as anonymous. Never needed with the secret key.",
+            "examples": [
+              "3f0c...e19a"
+            ],
+            "title": "User Token"
+          },
           "viewed_item_ids": {
             "description": "Recently viewed items, oldest first.",
             "items": {
@@ -6793,7 +6919,7 @@
                 "explanation": {
                   "collaborative_score": 0.96,
                   "content_similarity": 0.91,
-                  "reason": "Hybride : 50% collaboratif + 50% contenu (similaire à « Nike Air Zoom Pegasus 41 »)"
+                  "reason": "Hybride : 50% collaboratif + 50% contenu (similaire \u00e0 \u00ab Nike Air Zoom Pegasus 41 \u00bb)"
                 },
                 "item_id": "SKU-ADIDAS-007",
                 "properties": {
@@ -7500,7 +7626,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `pk_Ab3x…9QpL`.",
+            "description": "Non-secret preview, e.g. `pk_Ab3x\u20269QpL`.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -7591,7 +7717,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `pk_Ab3x…9QpL`.",
+            "description": "Non-secret preview, e.g. `pk_Ab3x\u20269QpL`.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -8340,6 +8466,53 @@
         "title": "UserImportRequest",
         "type": "object"
       },
+      "UserTokenPolicy": {
+        "description": "Signed user ids (see POST /getRec's user_token): with the public key, a call naming a user\nis answered for that user only with a valid user_token once `enforced` - automatically from\nthe first valid one received (`signed_since`), or right away when `required`.",
+        "properties": {
+          "enforced": {
+            "description": "Unsigned user ids sent with the public key are ignored (the visitor is treated as anonymous).",
+            "title": "Enforced",
+            "type": "boolean"
+          },
+          "required": {
+            "description": "Asked for in the console, before any signed call came in.",
+            "title": "Required",
+            "type": "boolean"
+          },
+          "signed_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When this workspace's integration first sent a valid user_token.",
+            "title": "Signed Since"
+          }
+        },
+        "required": [
+          "required",
+          "enforced"
+        ],
+        "title": "UserTokenPolicy",
+        "type": "object"
+      },
+      "UserTokenPolicyUpdate": {
+        "properties": {
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "required"
+        ],
+        "title": "UserTokenPolicyUpdate",
+        "type": "object"
+      },
       "UserUpsert": {
         "description": "Body of PUT /users/{user_id} - a schema-free profile. Users are optional enrichment:\nevents with a user_id work without one ever being created.",
         "properties": {
@@ -8552,7 +8725,7 @@
     }
   },
   "info": {
-    "description": "Recommendations for any web application: send your **items** (catalog), your **users** and their **events**, get back a ranked list of items.\n\n### Quick start\n1. `PUT /items/{item_id}` (or `POST /items/import`) - push your catalog, using your own ids.\n2. `POST /events/{event_type}` (or `/events/batch`) - track what visitors do.\n3. Create a **Placement** (`POST /placements` - see the `placements` tag) and call `POST /placements/{slug}/recommend` from then on - the recommended way to ask for recommendations for a given spot on your site. `POST /getRec` (this tag) remains available as the advanced, per-call, no-persistent-config alternative. Either way you get a `recommendation_id`; send it back on the `impression` / `click` / `add_to_cart` / `purchase` events to attribute them.\n\n### Concepts\n- **Ids are your own strings** (`user_123`, `SKU-NIKE-001`, a UUID, `gid://shopify/Product/123456`). Integers are still accepted for backward compatibility and treated as their decimal string.\n- **session_id** identifies an anonymous visitor: no login needed to track or recommend. An event may carry both `user_id` and `session_id`.\n- **placement** is a free-form label of where recommendations appear (`homepage`, `cart`, ...). Not a resource, no list to maintain.\n- **data_product_type** is the catalog namespace (query parameter), used to keep several catalogs of one account apart. It is **optional**: omit it and the account's only catalog is used (`default` for a new account); an account with several catalogs must name one (`422` otherwise).\n- Multi-tenant: every request authenticates via `X-API-Key` to one account whose data is fully isolated.\n- Two-tier keys: the **secret key** (full access, server-side only) and a restricted **public key** (recommendations and event tracking only) safe to embed in client-side JS.\n\n### Under the hood\nTF-IDF + pgvector semantic embeddings for content similarity, implicit ALS for collaborative filtering with model versioning/promotion gating, popularity as the cold-start fallback. `POST /getRec` chooses between them for you; the strategy-specific `GET /getRec/*` endpoints remain for expert use.\n\n### Errors\nEvery error body is `{\"detail\": ..., \"request_id\": ...}`; the same id is in the `X-Request-ID` response header. Send your own `X-Request-ID` to correlate with your logs.\n\n### Rate limits (enforced at the gateway, per client IP)\n`/getRec*`: 100 req/s (burst 100) · `/events*`: 100 req/s (burst 200) · catalog & users (`/items*`, `/users*`, `/products*`): 20 req/s (burst 40) · admin & account: 5 req/s (burst 10) · CSV import: 2 req/s (burst 5) · everything else: 20 req/s (burst 10). Exceeding a limit returns `429`. Batch endpoints (`/events/batch`, `/items/import`, `/users/import`) exist to keep server-side traffic well under these.",
+    "description": "Recommendations for any web application: send your **items** (catalog), your **users** and their **events**, get back a ranked list of items.\n\n### Quick start\n1. `PUT /items/{item_id}` (or `POST /items/import`) - push your catalog, using your own ids.\n2. `POST /events/{event_type}` (or `/events/batch`) - track what visitors do.\n3. Create a **Placement** (`POST /placements` - see the `placements` tag) and call `POST /placements/{slug}/recommend` from then on - the recommended way to ask for recommendations for a given spot on your site. `POST /getRec` (this tag) remains available as the advanced, per-call, no-persistent-config alternative. Either way you get a `recommendation_id`; send it back on the `impression` / `click` / `add_to_cart` / `purchase` events to attribute them.\n\n### Concepts\n- **Ids are your own strings** (`user_123`, `SKU-NIKE-001`, a UUID, `gid://shopify/Product/123456`). Integers are still accepted for backward compatibility and treated as their decimal string.\n- **session_id** identifies an anonymous visitor: no login needed to track or recommend. An event may carry both `user_id` and `session_id`.\n- **placement** is a free-form label of where recommendations appear (`homepage`, `cart`, ...). Not a resource, no list to maintain.\n- **data_product_type** is the catalog namespace (query parameter), used to keep several catalogs of one account apart. It is **optional**: omit it and the account's only catalog is used (`default` for a new account); an account with several catalogs must name one (`422` otherwise).\n- Multi-tenant: every request authenticates via `X-API-Key` to one account whose data is fully isolated.\n- Two-tier keys: the **secret key** (full access, server-side only) and a restricted **public key** (recommendations and event tracking only) safe to embed in client-side JS.\n\n### Under the hood\nTF-IDF + pgvector semantic embeddings for content similarity, implicit ALS for collaborative filtering with model versioning/promotion gating, popularity as the cold-start fallback. `POST /getRec` chooses between them for you; the strategy-specific `GET /getRec/*` endpoints remain for expert use.\n\n### Errors\nEvery error body is `{\"detail\": ..., \"request_id\": ...}`; the same id is in the `X-Request-ID` response header. Send your own `X-Request-ID` to correlate with your logs.\n\n### Rate limits (enforced at the gateway, per client IP)\n`/getRec*`: 100 req/s (burst 100) \u00b7 `/events*`: 100 req/s (burst 200) \u00b7 catalog & users (`/items*`, `/users*`, `/products*`): 20 req/s (burst 40) \u00b7 admin & account: 5 req/s (burst 10) \u00b7 CSV import: 2 req/s (burst 5) \u00b7 everything else: 20 req/s (burst 10). Exceeding a limit returns `429`. Batch endpoints (`/events/batch`, `/items/import`, `/users/import`) exist to keep server-side traffic well under these.",
     "title": "LIKYLY Recommendations API",
     "version": "0.2.0"
   },
@@ -11862,7 +12035,7 @@
     },
     "/clients/me/data-sources": {
       "get": {
-        "description": "The catalog connection(s) attached to this workspace - what the dashboard's \"Données\"\ntab shows, alongside /clients/me/usage's data_source_count/data_source_limit. A read-only\nmirror of GET /data-sources (which needs the secret/developer key, for a coding agent) -\nthis one is Supabase-session-gated instead, for the logged-in dashboard user; both list\nthe same rows, scoped to the same client_id, credentials never included either way.",
+        "description": "The catalog connection(s) attached to this workspace - what the dashboard's \"Donn\u00e9es\"\ntab shows, alongside /clients/me/usage's data_source_count/data_source_limit. A read-only\nmirror of GET /data-sources (which needs the secret/developer key, for a coding agent) -\nthis one is Supabase-session-gated instead, for the logged-in dashboard user; both list\nthe same rows, scoped to the same client_id, credentials never included either way.",
         "operationId": "list_my_data_sources",
         "parameters": [
           {
@@ -15099,8 +15272,93 @@
       }
     },
     "/clients/me/oauth-grants/{oauth_client_id}": {
+      "delete": {
+        "description": "Called by the console when the account removes an assistant (after Supabase revokes its\ngrant): the access tokens it already holds - valid an hour - are refused from now on.",
+        "operationId": "revoke_my_oauth_grant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "oauth_client_id",
+            "required": true,
+            "schema": {
+              "title": "Oauth Client Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Message"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Cut an assistant off at once",
+        "tags": [
+          "selfServiceClient"
+        ]
+      },
       "put": {
-        "description": "Called by likyly.com's consent page, just before the account approves an assistant\n(Claude, ChatGPT) through OAuth: the assistant then acts on the workspace given in\nX-Workspace-Id (the primary one without it). Changing it later: connect the assistant\nagain and pick another workspace.",
+        "description": "Called by likyly.com's consent page, just before the account approves an assistant\n(Claude, ChatGPT) through OAuth: the assistant then acts on the workspace given in\nX-Workspace-Id (the primary one without it), with `access` \"read\" (see) or \"write\" (also\nconnect catalogs, change placements - the default). Changing it later: connect the assistant\nagain.",
         "operationId": "set_my_oauth_workspace",
         "parameters": [
           {
@@ -15147,6 +15405,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/OAuthGrantRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -15207,7 +15482,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Choose the workspace an assistant acts on",
+        "summary": "Choose the workspace an assistant acts on, and what it may do",
         "tags": [
           "selfServiceClient"
         ]
@@ -15734,7 +16009,7 @@
     },
     "/clients/me/placements/{slug}/health": {
       "get": {
-        "description": "The same checklist validate_integration (the MCP tool) reports - whether recommend calls,\nimpressions, clicks and the rest of the funnel actually arrived for this placement, over the\nlast `window_hours`. Structured data here; the MCP tool is what renders it as ✓/⚠/✗ for an\nagent to read out.",
+        "description": "The same checklist validate_integration (the MCP tool) reports - whether recommend calls,\nimpressions, clicks and the rest of the funnel actually arrived for this placement, over the\nlast `window_hours`. Structured data here; the MCP tool is what renders it as \u2713/\u26a0/\u2717 for an\nagent to read out.",
         "operationId": "get_my_placement_health",
         "parameters": [
           {
@@ -16869,6 +17144,206 @@
           }
         ],
         "summary": "My plan usage",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
+    "/clients/me/user-tokens": {
+      "get": {
+        "description": "Whether a public-key call naming a user must carry its user_token (user_tokens.py).",
+        "operationId": "get_my_user_token_policy",
+        "parameters": [
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTokenPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Signed user ids: where this workspace stands",
+        "tags": [
+          "selfServiceClient"
+        ]
+      },
+      "put": {
+        "description": "`required: true` asks for a user_token from now on, without waiting for a first signed\ncall. `false` only lifts that request: once the integration has signed, it stays enforced.",
+        "operationId": "set_my_user_token_policy",
+        "parameters": [
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserTokenPolicyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserTokenPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Require signed user ids now",
         "tags": [
           "selfServiceClient"
         ]
@@ -19121,6 +19596,25 @@
             }
           },
           {
+            "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+            "in": "query",
+            "name": "user_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+              "title": "User Token"
+            }
+          },
+          {
             "description": "Catalog namespace - keeps several catalogs of one account apart. **Optional**: when omitted, the account's only catalog is used, or `default` if it has none yet. An account with several catalogs must say which (`422` otherwise) - unless only one of them still holds items: that one is used.",
             "in": "query",
             "name": "data_product_type",
@@ -19495,6 +19989,25 @@
               "minimum": 0,
               "title": "Alpha",
               "type": "number"
+            }
+          },
+          {
+            "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+            "in": "query",
+            "name": "user_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+              "title": "User Token"
             }
           },
           {
@@ -20038,6 +20551,25 @@
               "minimum": 1,
               "title": "Count",
               "type": "integer"
+            }
+          },
+          {
+            "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+            "in": "query",
+            "name": "user_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With the public key: the signature of `user_id` (see POST /getRec's user_token).",
+              "title": "User Token"
             }
           },
           {
