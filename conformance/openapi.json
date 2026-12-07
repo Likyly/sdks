@@ -1483,7 +1483,7 @@
                 "type": "null"
               }
             ],
-            "description": "Developer key: a preview, its first and last characters (\"lk_y2CU\u2026GTs\") - never the key.",
+            "description": "Developer key: a preview, its first and last characters (\"lk_y2CU…GTs\") - never the key.",
             "title": "Hint"
           },
           "kind": {
@@ -2174,6 +2174,20 @@
           "purged"
         ],
         "title": "CachePurged",
+        "type": "object"
+      },
+      "CacheStamp": {
+        "properties": {
+          "stamp": {
+            "description": "Changes whenever this account's recommendation cache is emptied (a purge from the console, an assistant or the API, a placement edited or deleted) and when LIKYLY restarts. A cache kept on your side puts it in its keys to be emptied with LIKYLY's.",
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stamp"
+        ],
+        "title": "CacheStamp",
         "type": "object"
       },
       "CatalogCreate": {
@@ -3285,7 +3299,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `lk_Ab3x\u20269QpL`. Null for keys issued before previews existed.",
+            "description": "Non-secret preview, e.g. `lk_Ab3x…9QpL`. Null for keys issued before previews existed.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -3392,7 +3406,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `lk_Ab3x\u20269QpL`. Null for keys issued before previews existed.",
+            "description": "Non-secret preview, e.g. `lk_Ab3x…9QpL`. Null for keys issued before previews existed.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -5762,7 +5776,7 @@
         "type": "object"
       },
       "PlacementHealthOut": {
-        "description": "The brief's checklist (\u2713 recommendations requested / \u26a0 add_to_cart not received / \u2717\npurchases not received, ...), as structured data - an MCP tool renders the symbols, this\nendpoint just reports facts, counted over the last `window_hours`.",
+        "description": "The brief's checklist (✓ recommendations requested / ⚠ add_to_cart not received / ✗\npurchases not received, ...), as structured data - an MCP tool renders the symbols, this\nendpoint just reports facts, counted over the last `window_hours`.",
         "properties": {
           "checks": {
             "items": {
@@ -6919,7 +6933,7 @@
                 "explanation": {
                   "collaborative_score": 0.96,
                   "content_similarity": 0.91,
-                  "reason": "Hybride : 50% collaboratif + 50% contenu (similaire \u00e0 \u00ab Nike Air Zoom Pegasus 41 \u00bb)"
+                  "reason": "Hybride : 50% collaboratif + 50% contenu (similaire à « Nike Air Zoom Pegasus 41 »)"
                 },
                 "item_id": "SKU-ADIDAS-007",
                 "properties": {
@@ -7626,7 +7640,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `pk_Ab3x\u20269QpL`.",
+            "description": "Non-secret preview, e.g. `pk_Ab3x…9QpL`.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -7717,7 +7731,7 @@
                 "type": "null"
               }
             ],
-            "description": "Non-secret preview, e.g. `pk_Ab3x\u20269QpL`.",
+            "description": "Non-secret preview, e.g. `pk_Ab3x…9QpL`.",
             "title": "Key Hint"
           },
           "last_used_at": {
@@ -8725,7 +8739,7 @@
     }
   },
   "info": {
-    "description": "Recommendations for any web application: send your **items** (catalog), your **users** and their **events**, get back a ranked list of items.\n\n### Quick start\n1. `PUT /items/{item_id}` (or `POST /items/import`) - push your catalog, using your own ids.\n2. `POST /events/{event_type}` (or `/events/batch`) - track what visitors do.\n3. Create a **Placement** (`POST /placements` - see the `placements` tag) and call `POST /placements/{slug}/recommend` from then on - the recommended way to ask for recommendations for a given spot on your site. `POST /getRec` (this tag) remains available as the advanced, per-call, no-persistent-config alternative. Either way you get a `recommendation_id`; send it back on the `impression` / `click` / `add_to_cart` / `purchase` events to attribute them.\n\n### Concepts\n- **Ids are your own strings** (`user_123`, `SKU-NIKE-001`, a UUID, `gid://shopify/Product/123456`). Integers are still accepted for backward compatibility and treated as their decimal string.\n- **session_id** identifies an anonymous visitor: no login needed to track or recommend. An event may carry both `user_id` and `session_id`.\n- **placement** is a free-form label of where recommendations appear (`homepage`, `cart`, ...). Not a resource, no list to maintain.\n- **data_product_type** is the catalog namespace (query parameter), used to keep several catalogs of one account apart. It is **optional**: omit it and the account's only catalog is used (`default` for a new account); an account with several catalogs must name one (`422` otherwise).\n- Multi-tenant: every request authenticates via `X-API-Key` to one account whose data is fully isolated.\n- Two-tier keys: the **secret key** (full access, server-side only) and a restricted **public key** (recommendations and event tracking only) safe to embed in client-side JS.\n\n### Under the hood\nTF-IDF + pgvector semantic embeddings for content similarity, implicit ALS for collaborative filtering with model versioning/promotion gating, popularity as the cold-start fallback. `POST /getRec` chooses between them for you; the strategy-specific `GET /getRec/*` endpoints remain for expert use.\n\n### Errors\nEvery error body is `{\"detail\": ..., \"request_id\": ...}`; the same id is in the `X-Request-ID` response header. Send your own `X-Request-ID` to correlate with your logs.\n\n### Rate limits (enforced at the gateway, per client IP)\n`/getRec*`: 100 req/s (burst 100) \u00b7 `/events*`: 100 req/s (burst 200) \u00b7 catalog & users (`/items*`, `/users*`, `/products*`): 20 req/s (burst 40) \u00b7 admin & account: 5 req/s (burst 10) \u00b7 CSV import: 2 req/s (burst 5) \u00b7 everything else: 20 req/s (burst 10). Exceeding a limit returns `429`. Batch endpoints (`/events/batch`, `/items/import`, `/users/import`) exist to keep server-side traffic well under these.",
+    "description": "Recommendations for any web application: send your **items** (catalog), your **users** and their **events**, get back a ranked list of items.\n\n### Quick start\n1. `PUT /items/{item_id}` (or `POST /items/import`) - push your catalog, using your own ids.\n2. `POST /events/{event_type}` (or `/events/batch`) - track what visitors do.\n3. Create a **Placement** (`POST /placements` - see the `placements` tag) and call `POST /placements/{slug}/recommend` from then on - the recommended way to ask for recommendations for a given spot on your site. `POST /getRec` (this tag) remains available as the advanced, per-call, no-persistent-config alternative. Either way you get a `recommendation_id`; send it back on the `impression` / `click` / `add_to_cart` / `purchase` events to attribute them.\n\n### Concepts\n- **Ids are your own strings** (`user_123`, `SKU-NIKE-001`, a UUID, `gid://shopify/Product/123456`). Integers are still accepted for backward compatibility and treated as their decimal string.\n- **session_id** identifies an anonymous visitor: no login needed to track or recommend. An event may carry both `user_id` and `session_id`.\n- **placement** is a free-form label of where recommendations appear (`homepage`, `cart`, ...). Not a resource, no list to maintain.\n- **data_product_type** is the catalog namespace (query parameter), used to keep several catalogs of one account apart. It is **optional**: omit it and the account's only catalog is used (`default` for a new account); an account with several catalogs must name one (`422` otherwise).\n- Multi-tenant: every request authenticates via `X-API-Key` to one account whose data is fully isolated.\n- Two-tier keys: the **secret key** (full access, server-side only) and a restricted **public key** (recommendations and event tracking only) safe to embed in client-side JS.\n\n### Under the hood\nTF-IDF + pgvector semantic embeddings for content similarity, implicit ALS for collaborative filtering with model versioning/promotion gating, popularity as the cold-start fallback. `POST /getRec` chooses between them for you; the strategy-specific `GET /getRec/*` endpoints remain for expert use.\n\n### Errors\nEvery error body is `{\"detail\": ..., \"request_id\": ...}`; the same id is in the `X-Request-ID` response header. Send your own `X-Request-ID` to correlate with your logs.\n\n### Rate limits (enforced at the gateway, per client IP)\n`/getRec*`: 100 req/s (burst 100) · `/events*`: 100 req/s (burst 200) · catalog & users (`/items*`, `/users*`, `/products*`): 20 req/s (burst 40) · admin & account: 5 req/s (burst 10) · CSV import: 2 req/s (burst 5) · everything else: 20 req/s (burst 10). Exceeding a limit returns `429`. Batch endpoints (`/events/batch`, `/items/import`, `/users/import`) exist to keep server-side traffic well under these.",
     "title": "LIKYLY Recommendations API",
     "version": "0.2.0"
   },
@@ -12035,7 +12049,7 @@
     },
     "/clients/me/data-sources": {
       "get": {
-        "description": "The catalog connection(s) attached to this workspace - what the dashboard's \"Donn\u00e9es\"\ntab shows, alongside /clients/me/usage's data_source_count/data_source_limit. A read-only\nmirror of GET /data-sources (which needs the secret/developer key, for a coding agent) -\nthis one is Supabase-session-gated instead, for the logged-in dashboard user; both list\nthe same rows, scoped to the same client_id, credentials never included either way.",
+        "description": "The catalog connection(s) attached to this workspace - what the dashboard's \"Données\"\ntab shows, alongside /clients/me/usage's data_source_count/data_source_limit. A read-only\nmirror of GET /data-sources (which needs the secret/developer key, for a coding agent) -\nthis one is Supabase-session-gated instead, for the logged-in dashboard user; both list\nthe same rows, scoped to the same client_id, credentials never included either way.",
         "operationId": "list_my_data_sources",
         "parameters": [
           {
@@ -16009,7 +16023,7 @@
     },
     "/clients/me/placements/{slug}/health": {
       "get": {
-        "description": "The same checklist validate_integration (the MCP tool) reports - whether recommend calls,\nimpressions, clicks and the rest of the funnel actually arrived for this placement, over the\nlast `window_hours`. Structured data here; the MCP tool is what renders it as \u2713/\u26a0/\u2717 for an\nagent to read out.",
+        "description": "The same checklist validate_integration (the MCP tool) reports - whether recommend calls,\nimpressions, clicks and the rest of the funnel actually arrived for this placement, over the\nlast `window_hours`. Structured data here; the MCP tool is what renders it as ✓/⚠/✗ for an\nagent to read out.",
         "operationId": "get_my_placement_health",
         "parameters": [
           {
@@ -22125,6 +22139,54 @@
           "placements"
         ],
         "x-required-key": "scope:placements:write"
+      }
+    },
+    "/placements/cache/stamp": {
+      "get": {
+        "description": "A value that changes whenever this account's recommendation cache is emptied. A server\nkeeping LIKYLY's answers (the WordPress plugin, a page cache of your own) reads it every\nminute or so and puts it in its cache keys: a purge in the console then reaches it too.",
+        "operationId": "get_cache_stamp",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheStamp"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid X-API-Key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The key presented doesn't carry the scope this endpoint requires."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "Know when the recommendation cache was emptied",
+        "tags": [
+          "placements"
+        ],
+        "x-required-key": "scope:placements:read"
       }
     },
     "/placements/{slug}": {
