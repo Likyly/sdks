@@ -82,3 +82,17 @@ test("a block with no current product follows the visit: after a view, the home 
   await home();
   assert.equal(asked(), 4, "signing in is a new step");
 });
+
+test("a signed-in visitor's product page follows the visit too: after a purchase, it asks again", async () => {
+  const { client, calls } = makeClient([{ body: ANSWER }]);
+  const asked = () => calls.filter((c) => c.url.pathname.includes("/placements/")).length;
+  const product = () => client.recommend({ placement: "pdp", context: { itemId: "A", userId: "u1", sessionId: "s1" }, limit: 4 });
+  await product();
+  await product();
+  assert.equal(asked(), 1, "nothing new: served from the cache");
+  await client.events.purchase({ itemId: "B", userId: "u1", sessionId: "s1" });
+  await product();
+  assert.equal(asked(), 2, "LIKYLY answers from the user's history: a purchase is a new answer");
+  await product();
+  assert.equal(asked(), 2, "and is cached again until the next signal");
+});

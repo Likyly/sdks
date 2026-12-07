@@ -6,8 +6,9 @@
  *   item and visitor. In a browser it lives in `sessionStorage` (one visitor's tab session:
  *   back/forward and revisits cost nothing); elsewhere (SSR, Node) in memory. A reused answer
  *   keeps its `recommendationId`, so impressions and clicks stay attributed.
- * - the visit: a block with no current product (home, listing, cart) depends on what the visitor
- *   did, so its answers are kept per step of the visit. Every view, click, add to cart, purchase
+ * - the visit: a block with no current product (home, listing, cart), and any block shown to a
+ *   signed-in visitor, depends on what the visitor did, so its answers are kept per step of the
+ *   visit. Every view, click, add to cart, purchase
  *   or identify sent by this SDK starts a new step (sessionStorage `likyly:visit`, shared by the
  *   tab's pages): back on the home page after a product, the block asks LIKYLY again.
  * - a circuit breaker: after a network error, a timeout or a 5xx, calls fail at once for

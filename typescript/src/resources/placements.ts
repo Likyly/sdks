@@ -91,14 +91,16 @@ function toPlacementRecommendation(w: WirePlacementRecommendation): PlacementRec
 
 /**
  * Same placement, limit and context = same answer; who the anonymous visitor is does not count.
- * Without a current product (home, listing, cart), the answer follows what the visitor did: the
- * step of the visit is part of the key.
+ * Without a current product (home, listing, cart), or for a signed-in visitor (LIKYLY answers
+ * from their history, a purchase included, at once), the answer follows what the visitor did:
+ * the step of the visit is part of the key.
  */
 function cacheKey(placement: string, body: Record<string, unknown>, visit: number): string {
   const context = { ...((body.context as Record<string, unknown> | undefined) ?? {}) };
   delete context.session_id;
   delete context.anonymous_id;
-  const step = context.current_item_id === undefined ? `|visit=${visit}` : "";
+  const followsVisit = context.current_item_id === undefined || context.user_id !== undefined;
+  const step = followsVisit ? `|visit=${visit}` : "";
   const sorted = Object.fromEntries(Object.entries(context).sort(([a], [b]) => a.localeCompare(b)));
   return `${placement}|${body.limit ?? ""}|${JSON.stringify(sorted)}${step}`;
 }
