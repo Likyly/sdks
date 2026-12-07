@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/Likyly/sdks/compare/typescript-v1.3.0...typescript-v1.3.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **typescript:** a signed-in visitor's recommendations follow the visit on a product page too: after a view, a click, an add to cart or a purchase, the block asks LIKYLY again instead of keeping its answer for an hour ([d96b3f6](https://github.com/Likyly/sdks/commit/d96b3f6))
+
 ## [1.3.0](https://github.com/Likyly/sdks/compare/typescript-v1.2.0...typescript-v1.3.0) (2026-12-05)
 
 
