@@ -31,6 +31,28 @@ const jwks = oauthEnabled ? createRemoteJWKSet(new URL(`${issuer}/.well-known/jw
 // /.well-known/openai-apps-challenge).
 const openaiChallenge = process.env.OPENAI_APPS_CHALLENGE?.trim();
 const MAX_BODY_BYTES = 1_000_000;
+
+// MCP Analytics (PostHog, EU): which tools the assistants call, from which client, how often they
+// fail and how long they take. On only when POSTHOG_PROJECT_TOKEN is set (the hosted service):
+// the npm package and self-hosted copies send nothing, and its packages are optional. The tools
+// stay exactly as they are (no context, model or conversation argument added to them), and neither
+// the arguments nor the results leave the service (they hold the merchant's catalog and figures):
+// tool names, timings, errors and the client only. A signed-in user is the same PostHog person as
+// on www.likyly.com (their LIKYLY account id); a caller with a key stays anonymous.
+type Analytics = { posthog: import("@posthog/mcp").PostHog; instrument: typeof import("@posthog/mcp").instrument };
+async function loadAnalytics(): Promise<Analytics | undefined> {
+  const projectToken = process.env.POSTHOG_PROJECT_TOKEN?.trim();
+  if (!projectToken) return undefined;
+  try {
+    const { PostHog, instrument } = await import("@posthog/mcp");
+    const host = process.env.POSTHOG_HOST?.trim() || "https://eu.i.posthog.com";
+    return { posthog: new PostHog(projectToken, { host }), instrument };
+  } catch (err) {
+    console.error("MCP analytics off:", String(err));
+    return undefined;
+  }
+}
+const analytics = await loadAnalytics();
 const MCP_PATHS = new Set(["/", "/mcp"]);
 
 const asset = (name: string): Buffer | undefined => {
@@ -105,14 +127,17 @@ function bearer(req: IncomingMessage): string | undefined {
 
 const looksLikeJwt = (value: string) => value.startsWith("eyJ") && value.split(".").length === 3;
 
-/** A Supabase access token issued to an OAuth client, valid now. The API checks it again. */
-async function verifyOAuthToken(token: string): Promise<boolean> {
-  if (!jwks) return false;
+type OAuthUser = { userId: string; clientId: string };
+
+/** A Supabase access token issued to an OAuth client, valid now: its user and client. The API checks it again. */
+async function verifyOAuthToken(token: string): Promise<OAuthUser | undefined> {
+  if (!jwks) return undefined;
   try {
     const { payload } = await jwtVerify(token, jwks, { issuer, algorithms: ["ES256", "RS256"], clockTolerance: 30 });
-    return payload.role === "authenticated" && typeof payload.client_id === "string" && payload.client_id.length > 0;
+    if (payload.role !== "authenticated" || typeof payload.client_id !== "string" || !payload.client_id) return undefined;
+    return { userId: typeof payload.sub === "string" ? payload.sub : "", clientId: payload.client_id };
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -195,7 +220,8 @@ const server = createServer(async (req, res) => {
     return;
   }
   const oauth = looksLikeJwt(token);
-  if (oauth && !(await verifyOAuthToken(token))) {
+  const user = oauth ? await verifyOAuthToken(token) : undefined;
+  if (oauth && !user) {
     unauthorized(res, path, "Invalid or expired access token - sign in again.", true);
     return;
   }
@@ -215,6 +241,23 @@ const server = createServer(async (req, res) => {
     defaultProductType,
     surface: oauth ? "chat" : "full",
   });
+  if (analytics) {
+    analytics.instrument(mcp, analytics.posthog, {
+      context: false,
+      captureModel: false,
+      enableConversationId: false,
+      identify: user?.userId ? { distinctId: user.userId } : null,
+      eventProperties: () => ({ likyly_mcp_surface: oauth ? "chat" : "full", ...(user ? { likyly_oauth_client_id: user.clientId } : {}) }),
+      beforeSend: (event) => {
+        if (event.properties) {
+          delete event.properties.$mcp_parameters;
+          delete event.properties.$mcp_response;
+        }
+        return event;
+      },
+      ...(process.env.LIKYLY_MCP_BUILD ? { serverBuild: process.env.LIKYLY_MCP_BUILD } : {}),
+    });
+  }
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();
@@ -229,6 +272,12 @@ const server = createServer(async (req, res) => {
   }
 });
 
+// docker stop: send the analytics events still queued before leaving.
+process.on("SIGTERM", () => {
+  server.close();
+  void (analytics ? analytics.posthog.shutdown() : Promise.resolve()).finally(() => process.exit(0));
+});
+
 server.listen(port, () => {
-  console.error(`likyly-mcp HTTP service listening on :${port} (POST / or /mcp) -> ${baseUrl}; OAuth ${oauthEnabled ? issuer : "off"}`);
+  console.error(`likyly-mcp HTTP service listening on :${port} (POST / or /mcp) -> ${baseUrl}; OAuth ${oauthEnabled ? issuer : "off"}; analytics ${analytics ? "on" : "off"}`);
 });
