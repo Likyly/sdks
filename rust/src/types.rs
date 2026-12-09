@@ -192,6 +192,9 @@ pub struct EventResult {
     /// True if this `event_id` was already recorded - nothing was written.
     #[serde(default)]
     pub duplicate: bool,
+    /// True if nothing was sent: the circuit breaker is open (LIKYLY failed a moment ago), the event was dropped.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skipped: bool,
 }
 
 /// The answer to `events().track_many`.
@@ -201,6 +204,13 @@ pub struct EventBatchResult {
     pub accepted: u32,
     /// Events skipped because their `event_id` was already recorded.
     pub duplicates: u32,
+    /// True if nothing was sent: the circuit breaker is open (LIKYLY failed a moment ago), the events were dropped.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skipped: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 /// For `events().identify`: the user who just logged in or signed up, and the anonymous session they browsed under.
@@ -221,6 +231,9 @@ impl IdentifyInput {
 pub struct IdentifyResult {
     /// How many of this session's past interactions now belong to `user_id`.
     pub linked_interactions: u64,
+    /// True if nothing was sent: the circuit breaker is open (LIKYLY failed a moment ago). Call it again later.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub skipped: bool,
 }
 
 // ---- Recommendations -----------------------------------------------------------------------------

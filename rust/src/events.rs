@@ -2,12 +2,15 @@ use serde_json::{json, Map, Value};
 
 use crate::encoding::{encode, require_event_type, require_id};
 use crate::error::Error;
-use crate::http::{Call, Core};
+use crate::http::{Call, Core, Guard};
 use crate::types::{EventBatchResult, EventInput, EventResult, IdentifyInput, IdentifyResult, TypedEvent};
 
 /// `client.events()` - what your visitors do. Works with the **public** key from a browser, or the secret key
 /// from your backend. [`track`](Events::track) is the one mechanism; [`view`](Events::view),
 /// [`click`](Events::click), ... are shortcuts that call it with the matching event type.
+///
+/// Every call has a 2 s time limit unless you set a timeout. While the circuit breaker is open (LIKYLY failed a
+/// moment ago) nothing is sent: the call returns at once with `skipped: true`.
 pub struct Events<'a> {
     core: &'a Core,
 }
@@ -20,8 +23,9 @@ impl<'a> Events<'a> {
     /// Records one event of any type: `"view"`, `"click"`, ... or your own (`"favorite"`, `"share"`, ...). Event
     /// types are open strings - the six helpers are conveniences, not a closed list.
     ///
-    /// Retries: a failed call is only retried automatically when it carries an `event_id` (then a replay is
-    /// harmless); without one, an ambiguous failure is returned rather than risking a duplicate.
+    /// Retries (circuit breaker off): a failed call is only retried automatically when it carries an `event_id`
+    /// (then a replay is harmless); without one, an ambiguous failure is returned rather than risking a duplicate.
+    /// With the breaker on (the default), a failure is returned at once and opens the breaker.
     pub async fn track(&self, event_type: &str, event: EventInput) -> Result<EventResult, Error> {
         let event_type = require_event_type(event_type)?;
         let idempotent = event.event_id.is_some();
@@ -33,7 +37,12 @@ impl<'a> Events<'a> {
             body: Some(Value::Object(body)),
             idempotent,
         };
-        self.core.request(call).await?.json()
+        match self.core.guarded(call, Guard::Event).await {
+            Err(Error::CircuitOpen(_)) => {
+                Ok(EventResult { message: SKIPPED.into(), event_id: event.event_id.clone(), duplicate: false, skipped: true })
+            }
+            other => other?.json(),
+        }
     }
 
     /// Up to 1000 events in one call, each with its own type. Validation is all-or-nothing.
@@ -50,7 +59,10 @@ impl<'a> Events<'a> {
         let idempotent = events.iter().all(|e| e.event.event_id.is_some());
         let call =
             Call { method: "POST", path: "/events/batch".into(), query: vec![], body: Some(json!({ "events": entries })), idempotent };
-        self.core.request(call).await?.json()
+        match self.core.guarded(call, Guard::Event).await {
+            Err(Error::CircuitOpen(_)) => Ok(EventBatchResult { received: events.len() as u32, accepted: 0, duplicates: 0, skipped: true }),
+            other => other?.json(),
+        }
     }
 
     /// The item was shown to the visitor (send the `recommendation_id` it came with).
@@ -98,9 +110,14 @@ impl<'a> Events<'a> {
             body: Some(json!({ "user_id": user_id, "session_id": session_id })),
             idempotent: true,
         };
-        self.core.request(call).await?.json()
+        match self.core.guarded(call, Guard::Event).await {
+            Err(Error::CircuitOpen(_)) => Ok(IdentifyResult { linked_interactions: 0, skipped: true }),
+            other => other?.json(),
+        }
     }
 }
+
+const SKIPPED: &str = "skipped: LIKYLY is paused after a failure (circuit breaker open)";
 
 /// `properties` is passed through untouched: its keys are yours.
 fn event_body(e: &EventInput) -> Result<Map<String, Value>, Error> {

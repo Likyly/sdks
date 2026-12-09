@@ -7,6 +7,7 @@ use crate::http::{default_random, default_sleeper, Core, Random, ReqwestTranspor
 use crate::items::Items;
 use crate::placements::Placements;
 use crate::recommendations::Recommendations;
+use crate::resilience::{system_clock, Breaker, CircuitStore, Clock, MemoryCircuitStore};
 use crate::users::Users;
 
 /// The production API.
@@ -18,9 +19,10 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Per-call overrides: see [`Likyly::with_options`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RequestOptions {
-    /// Overrides the client's per-attempt timeout.
+    /// Overrides the client's per-attempt timeout (recommendation and event calls included).
     pub timeout: Option<Duration>,
-    /// Overrides the client's retry count (`Some(0)` disables retries).
+    /// Overrides the client's retry count (`Some(0)` disables retries). Recommendation and event calls are not
+    /// retried while the circuit breaker is on.
     pub max_retries: Option<u32>,
 }
 
@@ -92,6 +94,7 @@ impl Likyly {
         let mut core = self.core.clone();
         if let Some(t) = options.timeout {
             core.timeout = t;
+            core.timeout_explicit = true;
         }
         if let Some(n) = options.max_retries {
             core.max_retries = n;
@@ -118,6 +121,11 @@ pub struct LikylyBuilder {
     transport: Option<Arc<dyn Transport>>,
     sleeper: Option<Sleeper>,
     random: Option<Random>,
+    timeout_explicit: bool,
+    circuit_breaker: bool,
+    circuit_store: Option<Arc<dyn CircuitStore>>,
+    last_good_fallback: bool,
+    clock: Option<Clock>,
 }
 
 impl LikylyBuilder {
@@ -132,7 +140,44 @@ impl LikylyBuilder {
             transport: None,
             sleeper: None,
             random: None,
+            timeout_explicit: false,
+            circuit_breaker: true,
+            circuit_store: None,
+            last_good_fallback: false,
+            clock: None,
         }
+    }
+
+    /// The circuit breaker of recommendation and event calls (default on). After a timeout, a network error, a 5xx
+    /// or a 429, no request is sent for a pause - 30 s, or the `Retry-After` of a 429 / 503 between 1 s and 300 s:
+    /// recommendations fail at once with [`Error::CircuitOpen`] and events are skipped (`skipped: true`). After the
+    /// pause the next call is sent: a success closes the breaker, a failure opens it again. Off, those calls are
+    /// retried like the others.
+    pub fn circuit_breaker(mut self, enabled: bool) -> Self {
+        self.circuit_breaker = enabled;
+        self
+    }
+
+    /// Where the breaker's state (and the last good answers) live. Default: a [`MemoryCircuitStore`] for this
+    /// client. Pass a store backed by your shared cache so one failure protects every process.
+    pub fn circuit_store(mut self, store: Arc<dyn CircuitStore>) -> Self {
+        self.circuit_store = Some(store);
+        self
+    }
+
+    /// When a recommendation call fails (timeout, network error, 5xx, 429) or the breaker is open, return the last
+    /// good answer of the same call - same placement and context - if it is less than 24 hours old, instead of an
+    /// error. Default off. Never used for other 4xx errors, which are a setup problem.
+    pub fn last_good_fallback(mut self, enabled: bool) -> Self {
+        self.last_good_fallback = enabled;
+        self
+    }
+
+    /// Test hook: the time, in milliseconds since the Unix epoch, for the breaker and the default store.
+    #[doc(hidden)]
+    pub fn testing_clock(mut self, clock: Arc<dyn Fn() -> u64 + Send + Sync>) -> Self {
+        self.clock = Some(clock);
+        self
     }
 
     /// Defaults to `https://api.likyly.com`.
@@ -147,9 +192,11 @@ impl LikylyBuilder {
         self
     }
 
-    /// Per-attempt request timeout. Default 10 s.
+    /// Per-attempt request timeout. Default 10 s, and 2 s for recommendation and event calls (calls made while a
+    /// page is built). Set here, it applies to every call.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self.timeout_explicit = true;
         self
     }
 
@@ -190,11 +237,21 @@ impl LikylyBuilder {
             user_agent.push_str(suffix);
         }
         let transport = self.transport.unwrap_or_else(|| Arc::new(ReqwestTransport::default()));
+        let base_url = self.base_url.trim_end_matches('/').to_string();
+        let clock = self.clock.unwrap_or_else(system_clock);
+        let breaker = self.circuit_breaker.then(|| {
+            let store =
+                self.circuit_store.unwrap_or_else(|| Arc::new(MemoryCircuitStore::with_clock(clock.clone())) as Arc<dyn CircuitStore>);
+            Breaker::new(store, &base_url, clock)
+        });
         Ok(Likyly {
             core: Core {
                 transport,
                 api_key: self.api_key.into(),
-                base_url: self.base_url.trim_end_matches('/').into(),
+                base_url: base_url.into(),
+                timeout_explicit: self.timeout_explicit,
+                breaker,
+                last_good_fallback: self.last_good_fallback,
                 catalog: self.catalog.map(Into::into),
                 timeout: self.timeout,
                 max_retries: self.max_retries,

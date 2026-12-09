@@ -285,10 +285,15 @@ async fn transport_failures_become_network_and_timeout_errors() {
 }
 
 // ---- retries ----------------------------------------------------------------------------------------
+// Event and recommendation calls are only retried with the circuit breaker off (tests/resilience.rs covers it on).
+
+fn no_breaker(steps: Vec<Step>) -> Harness {
+    harness_with(steps, |b| b.circuit_breaker(false))
+}
 
 #[tokio::test]
 async fn a_429_is_retried_for_every_request_honoring_retry_after() {
-    let h = harness(vec![Step::status(429, json!({ "detail": "slow down" })).header("Retry-After", "3"), Step::ok(evt())]);
+    let h = no_breaker(vec![Step::status(429, json!({ "detail": "slow down" })).header("Retry-After", "3"), Step::ok(evt())]);
     let result = h.client.events().view(EventInput::for_user("u", "i")).await.unwrap(); // no event_id: still safe, a 429 never reached the app
     assert!(!result.duplicate);
     assert_eq!(h.transport.count(), 2);
@@ -373,7 +378,7 @@ async fn idempotent_calls_are_retried_on_502_503_504_with_the_same_body() {
 #[tokio::test]
 async fn an_event_without_an_event_id_is_never_retried_on_an_ambiguous_failure() {
     for first in [Step::down(), Step::fail(TransportError::Network("reset".into())), Step::timeout()] {
-        let h = harness(vec![first, Step::ok(evt())]);
+        let h = no_breaker(vec![first, Step::ok(evt())]);
         assert!(h.client.events().purchase(EventInput::for_user("u", "i")).await.is_err());
         assert_eq!(h.transport.count(), 1, "a duplicate purchase could have been recorded");
     }
@@ -381,7 +386,7 @@ async fn an_event_without_an_event_id_is_never_retried_on_an_ambiguous_failure()
 
 #[tokio::test]
 async fn an_event_with_an_event_id_is_retried() {
-    let h = harness(vec![Step::down(), Step::ok(json!({ "message": "ok", "event_id": "e1", "duplicate": true }))]);
+    let h = no_breaker(vec![Step::down(), Step::ok(json!({ "message": "ok", "event_id": "e1", "duplicate": true }))]);
     let result = h.client.events().purchase(EventInput { event_id: Some("e1".into()), ..EventInput::for_user("u", "i") }).await.unwrap();
     assert_eq!(h.transport.count(), 2);
     assert!(result.duplicate);
@@ -393,12 +398,12 @@ async fn track_many_is_retried_only_if_every_event_has_an_event_id() {
     let batch = json!({ "received": 2, "accepted": 2, "duplicates": 0 });
     let keyed = |id: &str, item: &str| TypedEvent::new("view", EventInput { event_id: Some(id.into()), ..EventInput::for_user("u", item) });
 
-    let a = harness(vec![Step::down(), Step::ok(batch.clone())]);
+    let a = no_breaker(vec![Step::down(), Step::ok(batch.clone())]);
     let events = [TypedEvent::new("view", EventInput::for_user("u", "1")), keyed("e", "2")];
     assert!(a.client.events().track_many(&events).await.is_err());
     assert_eq!(a.transport.count(), 1);
 
-    let b = harness(vec![Step::down(), Step::ok(batch)]);
+    let b = no_breaker(vec![Step::down(), Step::ok(batch)]);
     b.client.events().track_many(&[keyed("e1", "1"), keyed("e2", "2")]).await.unwrap();
     assert_eq!(b.transport.count(), 2);
 }

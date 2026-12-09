@@ -134,7 +134,7 @@ async fn live_api() {
         ])
         .await
         .unwrap();
-    assert_eq!(batch, EventBatchResult { received: 2, accepted: 2, duplicates: 0 });
+    assert_eq!(batch, EventBatchResult { received: 2, accepted: 2, duplicates: 0, skipped: false });
 
     // recommendations: get in every context, then attribution through recommendation_id
     let r = b.recommendations();

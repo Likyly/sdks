@@ -26,6 +26,12 @@
 //!
 //! Errors are values of [`Error`]; transient failures (429, 502, 503, 504, dropped connections) are retried
 //! automatically - see [`LikylyBuilder::max_retries`].
+//!
+//! Recommendation and event calls - the ones made while a page is built - never hold a page up: they get a 2 s
+//! time limit (unless you set a timeout) and a circuit breaker. After a timeout, a network error, a 5xx or a 429,
+//! recommendations fail at once with [`Error::CircuitOpen`] for a pause and events are skipped, so your page shows
+//! its own fallback straight away. See [`LikylyBuilder::circuit_breaker`], [`LikylyBuilder::circuit_store`] and
+//! [`LikylyBuilder::last_good_fallback`].
 
 mod client;
 mod encoding;
@@ -35,15 +41,17 @@ mod http;
 mod items;
 mod placements;
 mod recommendations;
+mod resilience;
 mod types;
 mod users;
 
 pub use client::{Likyly, LikylyBuilder, RequestOptions, DEFAULT_BASE_URL, VERSION};
-pub use error::{ApiError, Error, NetworkError, TimeoutError, ValidationError};
+pub use error::{ApiError, CircuitOpenError, Error, NetworkError, TimeoutError, ValidationError};
 pub use events::Events;
 pub use http::{HttpRequest, HttpResponse, ReqwestTransport, Transport, TransportError, TransportFuture};
 pub use items::Items;
 pub use placements::Placements;
 pub use recommendations::Recommendations;
+pub use resilience::{CircuitStore, MemoryCircuitStore};
 pub use types::*;
 pub use users::Users;

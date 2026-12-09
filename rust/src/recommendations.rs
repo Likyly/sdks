@@ -2,7 +2,7 @@ use serde_json::{json, Map, Value};
 
 use crate::encoding::{encode, require_id, require_path_safe_id};
 use crate::error::Error;
-use crate::http::{Call, Core};
+use crate::http::{Call, Core, Guard};
 use crate::types::{
     CollaborativeOptions, HybridOptions, PopularOptions, RecommendationRequest, RecommendationResponse, SessionOptions, SimilarOptions,
 };
@@ -11,6 +11,9 @@ const DEFAULT_LIMIT: u32 = 10;
 
 /// `client.recommendations()`. Use [`get`](Recommendations::get): send what you know and LIKYLY picks the best
 /// strategy. The other methods are the *Advanced Recommendations* - one strategy at a time.
+///
+/// Every method has a 2 s time limit unless you set a timeout, and returns [`Error::CircuitOpen`] at once, without
+/// a request, while the circuit breaker is open: show your own fallback.
 pub struct Recommendations<'a> {
     core: &'a Core,
 }
@@ -47,9 +50,9 @@ impl<'a> Recommendations<'a> {
         if request.debug {
             body.insert("debug".into(), json!(true));
         }
-        // A read: repeating it only mints another recommendation_id, so it is retried.
+        // A read: repeating it only mints another recommendation_id, so it is retried (breaker off).
         let call = Call { method: "POST", path: "/getRec".into(), query: vec![], body: Some(Value::Object(body)), idempotent: true };
-        self.core.request(call).await?.json()
+        self.core.guarded(call, Guard::Recommend).await?.json()
     }
 
     // ---- Advanced Recommendations ------------------------------------------------------------------
@@ -131,7 +134,7 @@ impl<'a> Recommendations<'a> {
         }
         query.extend(extra);
         let call = Call { method: "GET", path, query, body: None, idempotent: true };
-        self.core.request(call).await?.json()
+        self.core.guarded(call, Guard::Recommend).await?.json()
     }
 }
 

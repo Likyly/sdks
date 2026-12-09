@@ -8,7 +8,8 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::encoding::encode;
-use crate::error::{ApiError, Error, NetworkError, TimeoutError};
+use crate::error::{ApiError, CircuitOpenError, Error, NetworkError, TimeoutError};
+use crate::resilience::{fnv1a, trip_pause, Breaker, GUARDED_TIMEOUT, LAST_GOOD_TTL};
 
 const RETRY_BASE: f64 = 0.5;
 const RETRY_CAP: f64 = 8.0;
@@ -160,10 +161,82 @@ pub(crate) struct Core {
     pub user_agent: Arc<str>,
     pub sleeper: Sleeper,
     pub random: Random,
+    /// Set when the caller chose the timeout (builder or `with_options`): then it applies to every call, the
+    /// recommendation and event calls included. Otherwise those get [`GUARDED_TIMEOUT`].
+    pub timeout_explicit: bool,
+    /// `None` when the caller turned the circuit breaker off.
+    pub breaker: Option<Breaker>,
+    pub last_good_fallback: bool,
+}
+
+/// The calls the resilience contract covers: those made while a page is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Guard {
+    Recommend,
+    Event,
 }
 
 impl Core {
     pub async fn request(&self, call: Call) -> Result<Response, Error> {
+        let (url, payload) = self.prepare(&call)?;
+        self.with_retries(&call, &url, payload, self.timeout, self.max_retries).await
+    }
+
+    /// A recommendation or event call: time limit, circuit breaker, last good answer. With the breaker open, no
+    /// request is sent and the result is `Error::CircuitOpen` (events turn it into a skipped result).
+    pub async fn guarded(&self, call: Call, guard: Guard) -> Result<Response, Error> {
+        let (url, payload) = self.prepare(&call)?;
+        let timeout = if self.timeout_explicit { self.timeout } else { GUARDED_TIMEOUT };
+        let Some(breaker) = &self.breaker else {
+            return self.with_retries(&call, &url, payload, timeout, self.max_retries).await;
+        };
+        let last_good_key = (guard == Guard::Recommend && self.last_good_fallback).then(|| self.last_good_key(&call));
+
+        let recorded = breaker.until();
+        let now = breaker.now();
+        if let Some(until) = recorded.filter(|u| *u > now) {
+            if let Some(response) = self.last_good(breaker, last_good_key.as_deref()) {
+                return Ok(response);
+            }
+            return Err(Error::CircuitOpen(CircuitOpenError { retry_after: Duration::from_millis(until - now) }));
+        }
+        // No automatic retry: the first failure opens the breaker, and a retry would only make the page wait longer.
+        match self.once(call.method, &url, payload, timeout).await {
+            Ok(response) => {
+                if recorded.is_some() {
+                    breaker.close();
+                }
+                if let Some(key) = &last_good_key {
+                    if serde_json::from_slice::<Value>(&response.body).is_ok_and(|v| v.is_object()) {
+                        if let Ok(text) = std::str::from_utf8(&response.body) {
+                            breaker.store.set(key, text.to_string(), LAST_GOOD_TTL);
+                        }
+                    }
+                }
+                Ok(response)
+            }
+            Err(error) => {
+                let Some(pause) = trip_pause(&error) else { return Err(error) };
+                breaker.open(pause);
+                self.last_good(breaker, last_good_key.as_deref()).ok_or(error)
+            }
+        }
+    }
+
+    fn last_good(&self, breaker: &Breaker, key: Option<&str>) -> Option<Response> {
+        let body = breaker.store.get(key?)?;
+        Some(Response { status: 200, headers: HashMap::new(), body: body.into_bytes() })
+    }
+
+    /// One key per call and context: the same placement asked with the same context finds its last good answer.
+    fn last_good_key(&self, call: &Call) -> String {
+        let mut query = call.query.clone();
+        query.sort();
+        let canonical = serde_json::json!([self.base_url.as_ref(), self.catalog.as_deref(), call.method, call.path, query, call.body,]);
+        format!("likyly:last:{:016x}", fnv1a(canonical.to_string().as_bytes()))
+    }
+
+    fn prepare(&self, call: &Call) -> Result<(String, Option<Vec<u8>>), Error> {
         let url = self.build_url(&call.path, &call.query);
         let payload = call
             .body
@@ -171,13 +244,24 @@ impl Core {
             .map(serde_json::to_vec)
             .transpose()
             .map_err(|e| Error::validation(format!("request body is not valid JSON: {e}")))?;
+        Ok((url, payload))
+    }
+
+    async fn with_retries(
+        &self,
+        call: &Call,
+        url: &str,
+        payload: Option<Vec<u8>>,
+        timeout: Duration,
+        max_retries: u32,
+    ) -> Result<Response, Error> {
         let mut attempt = 0u32;
         loop {
-            match self.once(call.method, &url, payload.clone()).await {
+            match self.once(call.method, url, payload.clone(), timeout).await {
                 Ok(response) => return Ok(response),
                 Err(error) => {
                     let Some(delay) = self.retry_delay(&error, attempt, call.idempotent) else { return Err(error) };
-                    if attempt >= self.max_retries {
+                    if attempt >= max_retries {
                         return Err(error);
                     }
                     (self.sleeper)(delay).await;
@@ -222,7 +306,7 @@ impl Core {
         url
     }
 
-    async fn once(&self, method: &str, url: &str, payload: Option<Vec<u8>>) -> Result<Response, Error> {
+    async fn once(&self, method: &str, url: &str, payload: Option<Vec<u8>>, timeout: Duration) -> Result<Response, Error> {
         let mut headers = vec![
             ("X-API-Key".to_string(), self.api_key.to_string()),
             ("Accept".to_string(), "application/json".to_string()),
@@ -231,9 +315,9 @@ impl Core {
         if payload.is_some() {
             headers.push(("Content-Type".to_string(), "application/json".to_string()));
         }
-        let request = HttpRequest { method: method.to_string(), url: url.to_string(), headers, body: payload, timeout: self.timeout };
+        let request = HttpRequest { method: method.to_string(), url: url.to_string(), headers, body: payload, timeout };
         let response = self.transport.send(request).await.map_err(|e| match e {
-            TransportError::Timeout => Error::Timeout(TimeoutError { timeout: self.timeout }),
+            TransportError::Timeout => Error::Timeout(TimeoutError { timeout }),
             TransportError::Network(message) => Error::Network(NetworkError { message }),
         })?;
 

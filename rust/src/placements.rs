@@ -2,7 +2,7 @@ use serde_json::{json, Map, Value};
 
 use crate::encoding::{encode, require_id};
 use crate::error::Error;
-use crate::http::{Call, Core};
+use crate::http::{Call, Core, Guard};
 use crate::types::{PlacementContext, PlacementRecommendOptions, PlacementRecommendResponse};
 
 /// `client.placements()` - the recommended way to ask for recommendations. A placement ("what to recommend, where,
@@ -21,6 +21,9 @@ impl<'a> Placements<'a> {
     /// Recommendations for one placement. Send whatever context you have (`item_id`, `user_id`, `session_id`, ...):
     /// the placement's own configuration decides the strategy, fallback and filters, not you. `strategy_used` in
     /// the response says what was used. Send `recommendation_id` back on the events that follow.
+    ///
+    /// Time limit 2 s unless you set a timeout. While the circuit breaker is open (LIKYLY failed a moment ago) it
+    /// returns [`Error::CircuitOpen`] at once, without a request: show your own fallback.
     ///
     /// ```no_run
     /// # async fn run(client: likyly::Likyly) -> Result<(), likyly::Error> {
@@ -44,7 +47,7 @@ impl<'a> Placements<'a> {
         if let Some(limit) = options.limit {
             body.insert("limit".into(), json!(limit));
         }
-        // A read in effect: repeating it only mints another recommendation_id, so it is retried.
+        // A read in effect: repeating it only mints another recommendation_id, so it is retried (breaker off).
         let call = Call {
             method: "POST",
             path: format!("/placements/{}/recommend", encode(placement)),
@@ -52,7 +55,7 @@ impl<'a> Placements<'a> {
             body: Some(Value::Object(body)),
             idempotent: true,
         };
-        self.core.request(call).await?.json()
+        self.core.guarded(call, Guard::Recommend).await?.json()
     }
 }
 

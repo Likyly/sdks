@@ -78,6 +78,24 @@ impl fmt::Display for TimeoutError {
 
 impl StdError for TimeoutError {}
 
+/// No request was sent: LIKYLY failed a moment ago (a timeout, a network error, a 5xx or a 429) and the circuit
+/// breaker pauses recommendation calls until `retry_after` has passed. Show your own fallback (your platform's
+/// related products, or nothing) - or see [`LikylyBuilder::last_good_fallback`](crate::LikylyBuilder::last_good_fallback)
+/// to get the last good answer instead.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CircuitOpenError {
+    /// How long until a call is sent to LIKYLY again.
+    pub retry_after: Duration,
+}
+
+impl fmt::Display for CircuitOpenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "LIKYLY is paused after a failure (circuit breaker open): no request sent, next try in {:?}", self.retry_after)
+    }
+}
+
+impl StdError for CircuitOpenError {}
+
 /// Every error the SDK returns.
 ///
 /// ```text
@@ -85,6 +103,7 @@ impl StdError for TimeoutError {}
 /// ├── Validation        invalid request - caught by the SDK before sending, or a 422 from the API
 /// ├── Network           no HTTP response
 /// ├── Timeout           the request timed out
+/// ├── CircuitOpen       nothing sent: recommendations paused after a failure (see `CircuitOpenError`)
 /// └── Api-derived       the API answered with an error status:
 ///     ├── Authentication    401 - missing / invalid / revoked API key
 ///     ├── PermissionDenied  403 - e.g. a public key used for a secret-key operation, or a plan limit
@@ -102,6 +121,8 @@ pub enum Error {
     Validation(ValidationError),
     Network(NetworkError),
     Timeout(TimeoutError),
+    /// Recommendation calls only: the circuit breaker is open and no request was sent. Show your own fallback.
+    CircuitOpen(CircuitOpenError),
     Authentication(Box<ApiError>),
     PermissionDenied(Box<ApiError>),
     NotFound(Box<ApiError>),
@@ -132,7 +153,7 @@ impl Error {
         match self {
             Error::Authentication(a) | Error::PermissionDenied(a) | Error::NotFound(a) | Error::RateLimit(a) | Error::Api(a) => Some(a),
             Error::Validation(v) => v.api.as_deref(),
-            Error::Network(_) | Error::Timeout(_) => None,
+            Error::Network(_) | Error::Timeout(_) | Error::CircuitOpen(_) => None,
         }
     }
 
@@ -146,8 +167,11 @@ impl Error {
         self.api().and_then(|a| a.request_id.as_deref())
     }
 
-    /// The `Retry-After` header, when present.
+    /// The `Retry-After` header, when present; for [`Error::CircuitOpen`], the time left in the pause.
     pub fn retry_after(&self) -> Option<Duration> {
+        if let Error::CircuitOpen(e) = self {
+            return Some(e.retry_after);
+        }
         self.api().and_then(|a| a.retry_after)
     }
 
@@ -163,6 +187,7 @@ impl fmt::Display for Error {
             Error::Validation(e) => e.fmt(f),
             Error::Network(e) => e.fmt(f),
             Error::Timeout(e) => e.fmt(f),
+            Error::CircuitOpen(e) => e.fmt(f),
             Error::Authentication(e) | Error::PermissionDenied(e) | Error::NotFound(e) | Error::RateLimit(e) | Error::Api(e) => e.fmt(f),
         }
     }
@@ -174,6 +199,7 @@ impl StdError for Error {
             Error::Validation(e) => Some(e),
             Error::Network(e) => Some(e),
             Error::Timeout(e) => Some(e),
+            Error::CircuitOpen(e) => Some(e),
             Error::Authentication(e) | Error::PermissionDenied(e) | Error::NotFound(e) | Error::RateLimit(e) | Error::Api(e) => Some(e),
         }
     }
