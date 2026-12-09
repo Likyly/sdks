@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/Likyly/sdks/compare/dotnet-v1.0.2...dotnet-v1.1.0) (2026-12-09)
+
+
+### Features
+
+* **dotnet:** resilience contract - time limit, circuit breaker and last good answer for recommendations and events ([69b0f0b](https://github.com/Likyly/sdks/commit/69b0f0b9a6ecc630bca935f2cdca1c7762661483))
+* placement context exclude_item_ids in every SDK - a product never twice on one page ([26daea9](https://github.com/Likyly/sdks/commit/26daea9001bbad8847f8fad29e4690b0e942e7e3))
+
+
+### Documentation
+
+* "When LIKYLY is slow or down" in every generated README - time limit, circuit breaker, fallback and shared state with each SDK's own option and error names (sdks.json resilience + errors.paused), config rows for the new options; TypeScript and PHP READMEs back in sync with the generator ([5a62103](https://github.com/Likyly/sdks/commit/5a62103828c276846e7a422cffbd281beb4e3c7c))
+* **java,dotnet:** READMEs back to their generated form, resilience options shown in the config samples ([5e278aa](https://github.com/Likyly/sdks/commit/5e278aa70c3a9041cad653cb26f82f893e222f7f))
+
 ## [1.0.2](https://github.com/Likyly/sdks/compare/dotnet-v1.0.1...dotnet-v1.0.2) (2026-11-20)
 
 
