@@ -46,11 +46,20 @@ class BehaviorTest {
     }
 
     static Harness harness(int maxRetries, Step... steps) {
+        return harness(maxRetries, true, steps);
+    }
+
+    static Harness harness(int maxRetries, boolean circuitBreaker, Step... steps) {
         FakeTransport transport = new FakeTransport(List.of(steps));
         List<Long> sleeps = new ArrayList<>();
         Likyly client = Likyly.builder().apiKey("sk_test").baseUrl("https://api.example.test").transport(transport)
-            .maxRetries(maxRetries).sleeper(sleeps::add).random(() -> 1.0).build();
+            .maxRetries(maxRetries).circuitBreaker(circuitBreaker).sleeper(sleeps::add).random(() -> 1.0).build();
         return new Harness(client, transport, sleeps);
+    }
+
+    /** The circuit breaker off (a back-office backfill): events are retried as they always were. */
+    static Harness withoutBreaker(Step... steps) {
+        return harness(2, false, steps);
     }
 
     static Harness harness(Step... steps) {
@@ -169,7 +178,7 @@ class BehaviorTest {
 
     @Test
     void a429IsRetriedForEveryRequestHonoringRetryAfter() {
-        Harness h = harness(Step.status(429, Map.of("retry-after", "3"), "{\"detail\":\"slow\"}"), Step.ok(EVT));
+        Harness h = withoutBreaker(Step.status(429, Map.of("retry-after", "3"), "{\"detail\":\"slow\"}"), Step.ok(EVT));
         assertFalse(h.client.events().view(EventInput.builder().itemId("i").userId("u").build()).duplicate()); // no eventId: still safe - 429 never reached the app
         assertEquals(2, h.transport.calls.size());
         assertEquals(List.of(3000L), h.sleeps);
@@ -202,7 +211,7 @@ class BehaviorTest {
     @Test
     void anEventWithoutEventIdIsNeverRetriedOnAnAmbiguousFailure() {
         for (Step first : List.of(Step.status(503, "{\"detail\":\"x\"}"), Step.fail(new IOException("reset")), Step.fail(new HttpTimeoutException("slow")))) {
-            Harness h = harness(first, Step.ok(EVT));
+            Harness h = withoutBreaker(first, Step.ok(EVT));
             assertThrows(LikylyException.class, () -> h.client.events().purchase(EventInput.builder().itemId("i").userId("u").build()));
             assertEquals(1, h.transport.calls.size());
         }
@@ -210,7 +219,7 @@ class BehaviorTest {
 
     @Test
     void anEventWithEventIdIsRetriedTheReplayIsHarmless() {
-        Harness h = harness(Step.status(503, "{\"detail\":\"x\"}"), Step.ok("{\"message\":\"dup\",\"event_id\":\"e1\",\"duplicate\":true}"));
+        Harness h = withoutBreaker(Step.status(503, "{\"detail\":\"x\"}"), Step.ok("{\"message\":\"dup\",\"event_id\":\"e1\",\"duplicate\":true}"));
         assertTrue(h.client.events().purchase(EventInput.builder().itemId("i").userId("u").eventId("e1").build()).duplicate());
         assertEquals(2, h.transport.calls.size());
     }
@@ -218,12 +227,12 @@ class BehaviorTest {
     @Test
     void trackManyIsRetriedOnlyIfEveryEventHasAnEventId() {
         String batch = "{\"received\":2,\"accepted\":2,\"duplicates\":0}";
-        Harness a = harness(Step.status(503, "{\"detail\":\"x\"}"), Step.ok(batch));
+        Harness a = withoutBreaker(Step.status(503, "{\"detail\":\"x\"}"), Step.ok(batch));
         assertThrows(ApiException.class, () -> a.client.events().trackMany(List.of(
             TypedEventInput.of("view", EventInput.builder().itemId("1").userId("u").build()),
             TypedEventInput.of("view", EventInput.builder().itemId("2").userId("u").eventId("e").build()))));
         assertEquals(1, a.transport.calls.size());
-        Harness b = harness(Step.status(503, "{\"detail\":\"x\"}"), Step.ok(batch));
+        Harness b = withoutBreaker(Step.status(503, "{\"detail\":\"x\"}"), Step.ok(batch));
         b.client.events().trackMany(List.of(
             TypedEventInput.of("view", EventInput.builder().itemId("1").userId("u").eventId("a").build()),
             TypedEventInput.of("view", EventInput.builder().itemId("2").userId("u").eventId("b").build())));

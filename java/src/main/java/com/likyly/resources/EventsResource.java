@@ -22,11 +22,15 @@ import java.util.regex.Pattern;
  * shortcuts that call it with the matching event type. Event types are open strings ({@code favorite},
  * {@code share}, ...): the six helpers are conveniences, not a closed list.
  *
- * <p>A failed call is only retried automatically when it carries an {@code eventId} (then a replay is
- * harmless); without one, an ambiguous failure is thrown rather than risking a duplicate.
+ * <p>Every call has a 2 s time limit and goes through the circuit breaker: after LIKYLY failed (a timeout, a network
+ * error, a 5xx or a 429), events are skipped for the pause - nothing is sent, the result says {@code skipped()} - and a
+ * failed event is not retried. With {@code circuitBreaker(false)} (a back-office backfill), a failed call is retried
+ * automatically when it carries an {@code eventId} (then a replay is harmless); without one, an ambiguous failure is
+ * thrown rather than risking a duplicate.
  */
 public final class EventsResource {
     private static final Pattern TYPE = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+    private static final String SKIPPED = "skipped: LIKYLY is paused after a failure";
     private final HttpCore http;
 
     public EventsResource(HttpCore http) {
@@ -38,7 +42,8 @@ public final class EventsResource {
         ObjectNode body = wire(event.itemId(), event.userId(), event.sessionId(), event.recommendationId(), event.placement(),
             event.quantity(), event.occurredAt(), event.properties(), event.eventId());
         String path = "/events/" + HttpCore.encode(type(type));
-        return Wire.eventResult(http.request("POST", path, Map.of(), body, event.eventId() != null).data());
+        HttpCore.Result result = http.guarded(HttpCore.Guarded.EVENT, "POST", path, body, event.eventId() != null);
+        return result == null ? new EventResult(SKIPPED, event.eventId(), false, true) : Wire.eventResult(result.data());
     }
 
     /** Up to 1000 events in one call, each with its own {@code type}. All-or-nothing validation. */
@@ -57,7 +62,8 @@ public final class EventsResource {
         }
         ObjectNode body = Support.object();
         body.set("events", array);
-        return Wire.eventBatch(http.request("POST", "/events/batch", Map.of(), body, allIdempotent).data());
+        HttpCore.Result result = http.guarded(HttpCore.Guarded.EVENT, "POST", "/events/batch", body, allIdempotent);
+        return result == null ? new EventBatchResult(0, 0, 0, true) : Wire.eventBatch(result.data());
     }
 
     /** The item was shown to the visitor (send the {@code recommendationId} it came with). */
@@ -98,7 +104,8 @@ public final class EventsResource {
         body.put("user_id", Support.requireId(input.userId(), "userId"));
         body.put("session_id", Support.requireId(input.sessionId(), "sessionId"));
         // only ever reassigns not-yet-attributed interactions - replaying is harmless
-        return Wire.identify(http.request("POST", "/events/identify", Map.of(), body, true).data());
+        HttpCore.Result result = http.guarded(HttpCore.Guarded.EVENT, "POST", "/events/identify", body, true);
+        return result == null ? new IdentifyResult(0, true) : Wire.identify(result.data());
     }
 
     private static String type(String type) {

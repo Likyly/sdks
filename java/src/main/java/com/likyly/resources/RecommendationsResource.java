@@ -37,6 +37,7 @@ public final class RecommendationsResource {
      * Recommendations for a user, an anonymous session, an item being viewed, viewed items - or nothing at all
      * (then you get what is popular). {@code strategy} in the response says what LIKYLY used; send
      * {@code recommendationId} back on the events that follow. {@code limit} is 1-100 (default 10).
+     * Time limit and circuit breaker as {@code placements().recommend}.
      */
     public RecommendationResponse get(RecommendationRequest request) {
         ObjectNode body = Support.object();
@@ -59,7 +60,7 @@ public final class RecommendationsResource {
         if (Boolean.TRUE.equals(request.debug())) {
             body.put("debug", true);
         }
-        return Wire.recommendation(http.request("POST", "/getRec", Map.of(), body, true).data());
+        return Wire.recommendation(http.guarded(HttpCore.Guarded.RECOMMEND, "POST", "/getRec", body, true).data());
     }
 
     // ---- Advanced Recommendations: ids travel in the URL path here, so they cannot contain "/" ----

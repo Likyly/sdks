@@ -7,6 +7,7 @@ package com.likyly.error;
  * LikylyException
  * ├─ NetworkException             no HTTP response (DNS, connection reset, ...)
  * ├─ TimeoutException             the request timed out
+ * ├─ CircuitOpenException         LIKYLY paused after a failure: a recommendation call sent nothing
  * ├─ ValidationException          invalid request - caught by the SDK before sending, or 422 from the API
  * └─ ApiException                 the API answered with an error status
  *    ├─ AuthenticationException   401 - missing / invalid / revoked API key

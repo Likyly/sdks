@@ -8,10 +8,13 @@ import com.likyly.resources.EventsResource;
 import com.likyly.resources.ItemsResource;
 import com.likyly.resources.PlacementsResource;
 import com.likyly.resources.RecommendationsResource;
+import com.likyly.resilience.CircuitStore;
+import com.likyly.resilience.InMemoryCircuitStore;
 import com.likyly.resources.UsersResource;
 import java.time.Duration;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 
 /**
  * The LIKYLY client. Five things to know:
@@ -58,7 +61,12 @@ public final class Likyly {
                     Thread.currentThread().interrupt();
                 }
             },
-            b.random != null ? b.random : Math::random);
+            b.random != null ? b.random : Math::random,
+            b.recommendTimeout,
+            b.eventTimeout,
+            b.circuitBreaker ? (b.circuitStore != null ? b.circuitStore : new InMemoryCircuitStore()) : null,
+            b.lastGoodAnswer,
+            b.clock != null ? b.clock : System::currentTimeMillis);
         this.items = new ItemsResource(http);
         this.users = new UsersResource(http);
         this.events = new EventsResource(http);
@@ -101,6 +109,12 @@ public final class Likyly {
         private Transport transport;
         private LongConsumer sleeper;
         private DoubleSupplier random;
+        private Duration recommendTimeout = Duration.ofSeconds(2);
+        private Duration eventTimeout = Duration.ofSeconds(2);
+        private boolean circuitBreaker = true;
+        private CircuitStore circuitStore;
+        private boolean lastGoodAnswer;
+        private LongSupplier clock;
 
         /** Your API key (secret for backend use, public for browser-facing use). */
         public Builder apiKey(String apiKey) {
@@ -120,9 +134,51 @@ public final class Likyly {
             return this;
         }
 
-        /** Per-request timeout. Default 10 s. */
+        /** Per-request timeout of every call but recommendations and events (see {@link #recommendTimeout}). Default 10 s. */
         public Builder timeout(Duration timeout) {
             this.timeout = timeout;
+            return this;
+        }
+
+        /**
+         * Time limit of a recommendation call ({@code placements().recommend}, {@code recommendations().get}), counted
+         * from the moment it is sent. Default 2 s: a page is never held longer by LIKYLY.
+         */
+        public Builder recommendTimeout(Duration recommendTimeout) {
+            this.recommendTimeout = recommendTimeout;
+            return this;
+        }
+
+        /** Time limit of an event call ({@code events()}: track, trackMany, identify and the shortcuts). Default 2 s. */
+        public Builder eventTimeout(Duration eventTimeout) {
+            this.eventTimeout = eventTimeout;
+            return this;
+        }
+
+        /**
+         * The circuit breaker of recommendations and events, on by default: after a timeout, a network error, a 5xx
+         * or a 429, nothing is sent for 30 s (or the {@code Retry-After} of a 429 / 503, between 1 and 300 s) -
+         * recommendations throw {@link com.likyly.error.CircuitOpenException} at once and events are skipped - and
+         * those calls are never retried. Turn it off for back-office jobs (an event backfill) that must send
+         * everything: the calls are then retried like the others.
+         */
+        public Builder circuitBreaker(boolean enabled) {
+            this.circuitBreaker = enabled;
+            return this;
+        }
+
+        /** Where the circuit breaker keeps its state. Default: in this client's memory. Share one to share the state. */
+        public Builder circuitStore(CircuitStore circuitStore) {
+            this.circuitStore = circuitStore;
+            return this;
+        }
+
+        /**
+         * When LIKYLY fails or the breaker is open, return the last good answer of the same recommendation call (same
+         * placement and context) if it is less than 24 hours old, instead of throwing. Kept in memory. Default off.
+         */
+        public Builder lastGoodAnswer(boolean enabled) {
+            this.lastGoodAnswer = enabled;
             return this;
         }
 
@@ -159,6 +215,12 @@ public final class Likyly {
         /** Test hook: replaces the jitter source. */
         Builder random(DoubleSupplier random) {
             this.random = random;
+            return this;
+        }
+
+        /** Test hook: replaces the clock (epoch milliseconds) of the circuit breaker and the last good answers. */
+        Builder clock(LongSupplier clock) {
+            this.clock = clock;
             return this;
         }
 

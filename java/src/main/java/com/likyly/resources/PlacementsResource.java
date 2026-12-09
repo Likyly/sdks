@@ -8,7 +8,6 @@ import com.likyly.internal.Wire;
 import com.likyly.model.PlacementContext;
 import com.likyly.model.PlacementRecommendOptions;
 import com.likyly.model.PlacementRecommendResponse;
-import java.util.Map;
 
 /**
  * {@code likyly.placements()} - the recommended way to ask for recommendations. A placement ("what to recommend,
@@ -27,6 +26,10 @@ public final class PlacementsResource {
      * Recommendations for one placement: send whatever context you have ({@code itemId}, {@code userId},
      * {@code sessionId}, ...) - the placement's own configuration decides the strategy, fallback and filters.
      * {@code strategyUsed} in the response says what it used; send {@code recommendationId} back on the events that follow.
+     *
+     * <p>Time limit 2 s, no retry. While LIKYLY is paused after a failure (the circuit breaker is open) it sends nothing and
+     * throws {@link com.likyly.error.CircuitOpenException} at once - or returns the last good answer, with
+     * {@code lastGoodAnswer(true)} - so the page shows its own fallback.
      */
     public PlacementRecommendResponse recommend(PlacementRecommendOptions options) {
         String placement = Support.requireId(options.placement(), "placement");
@@ -37,7 +40,7 @@ public final class PlacementsResource {
         Support.put(body, "limit", options.limit());
         // a read in effect: each call mints a fresh recommendationId, so a retry is harmless
         String path = "/placements/" + HttpCore.encode(placement) + "/recommend";
-        return Wire.placementRecommendation(http.request("POST", path, Map.of(), body, true).data());
+        return Wire.placementRecommendation(http.guarded(HttpCore.Guarded.RECOMMEND, "POST", path, body, true).data());
     }
 
     private static ObjectNode context(PlacementContext c) {

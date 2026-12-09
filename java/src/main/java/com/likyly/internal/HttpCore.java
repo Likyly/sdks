@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.likyly.error.CircuitOpenException;
 import com.likyly.error.Errors;
 import com.likyly.error.LikylyException;
 import com.likyly.error.NetworkException;
 import com.likyly.error.TimeoutException;
 import com.likyly.http.Transport;
+import com.likyly.resilience.CircuitStore;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
@@ -20,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.DoubleSupplier;
 import java.util.function.LongConsumer;
+import java.util.function.LongSupplier;
 
 /**
  * The only place that talks HTTP. Every resource goes through {@link #request}: auth header, catalog
@@ -41,9 +44,18 @@ public final class HttpCore {
     private final String userAgent;
     private final LongConsumer sleeper;
     private final DoubleSupplier random;
+    private final Duration recommendTimeout;
+    private final Duration eventTimeout;
+    private final CircuitBreaker breaker;
+    private final LastGoodAnswers lastGood;
 
+    /**
+     * @param circuitStore where the circuit breaker keeps its state; null turns the breaker off
+     * @param lastGoodAnswer serve the last good recommendation answer (up to 24 h old) when LIKYLY fails
+     */
     public HttpCore(Transport transport, String apiKey, String baseUrl, String catalog, Duration timeout, int maxRetries,
-                    String userAgent, LongConsumer sleeper, DoubleSupplier random) {
+                    String userAgent, LongConsumer sleeper, DoubleSupplier random, Duration recommendTimeout,
+                    Duration eventTimeout, CircuitStore circuitStore, boolean lastGoodAnswer, LongSupplier clock) {
         this.transport = transport;
         this.apiKey = apiKey;
         this.baseUrl = baseUrl;
@@ -53,10 +65,65 @@ public final class HttpCore {
         this.userAgent = userAgent;
         this.sleeper = sleeper;
         this.random = random;
+        this.recommendTimeout = recommendTimeout;
+        this.eventTimeout = eventTimeout;
+        this.breaker = circuitStore != null ? new CircuitBreaker(circuitStore, baseUrl, clock) : null;
+        this.lastGood = lastGoodAnswer ? new LastGoodAnswers(clock) : null;
     }
 
     /** A parsed successful response. */
     public record Result(int status, Map<String, String> headers, JsonNode data) {
+    }
+
+    /** The calls a page waits for, covered by the resilience contract (docs/RESILIENCE.md). */
+    public enum Guarded {
+        /** {@code POST /placements/{slug}/recommend} and {@code POST /getRec}. */
+        RECOMMEND,
+        /** {@code POST /events/{type}}, {@code /events/batch}, {@code /events/identify}. */
+        EVENT
+    }
+
+    /**
+     * A recommendation or event call: its own time limit, and the circuit breaker. With the breaker on, the call is
+     * sent once (a retry would make the page wait again); while the breaker is open nothing is sent - a
+     * recommendation throws {@link CircuitOpenException} (or returns the last good answer), an event returns null
+     * (skipped). With the breaker off, it is retried like any other call.
+     */
+    public Result guarded(Guarded kind, String method, String path, ObjectNode body, boolean idempotent) {
+        Duration limit = kind == Guarded.RECOMMEND ? recommendTimeout : eventTimeout;
+        URI uri = buildUri(path, Map.of());
+        if (breaker == null) {
+            return send(method, uri, body, idempotent, limit);
+        }
+        String fallbackKey = kind == Guarded.RECOMMEND && lastGood != null ? method + " " + uri + " " + body : null;
+        long remaining = breaker.remainingMillis();
+        if (remaining > 0) {
+            if (kind == Guarded.EVENT) {
+                return null;
+            }
+            Result stale = fallbackKey != null ? lastGood.get(fallbackKey) : null;
+            if (stale != null) {
+                return stale;
+            }
+            throw new CircuitOpenException(remaining / 1000.0);
+        }
+        try {
+            Result result = once(method, uri, body, limit);
+            if (fallbackKey != null) {
+                lastGood.put(fallbackKey, result);
+            }
+            return result;
+        } catch (LikylyException error) {
+            if (!CircuitBreaker.trips(error)) {
+                throw error; // a 4xx: a mistake in the call, which a pause would not fix
+            }
+            breaker.open(error);
+            Result stale = fallbackKey != null ? lastGood.get(fallbackKey) : null;
+            if (stale != null) {
+                return stale;
+            }
+            throw error;
+        }
     }
 
     /**
@@ -64,11 +131,14 @@ public final class HttpCore {
      *                   false for events without an eventId, where a blind retry could record the event twice
      */
     public Result request(String method, String path, Map<String, String> query, ObjectNode body, boolean idempotent) {
-        URI uri = buildUri(path, query);
+        return send(method, buildUri(path, query), body, idempotent, timeout);
+    }
+
+    private Result send(String method, URI uri, ObjectNode body, boolean idempotent, Duration limit) {
         int attempt = 0;
         while (true) {
             try {
-                return once(method, uri, body);
+                return once(method, uri, body, limit);
             } catch (LikylyException error) {
                 Long delayMs = retryDelay(error, attempt, idempotent);
                 if (delayMs == null || attempt >= maxRetries) {
@@ -120,7 +190,7 @@ public final class HttpCore {
         return URI.create(url.toString());
     }
 
-    private Result once(String method, URI uri, ObjectNode body) {
+    private Result once(String method, URI uri, ObjectNode body, Duration timeout) {
         Map<String, String> headers = new LinkedHashMap<>();
         headers.put("X-API-Key", apiKey);
         headers.put("Accept", "application/json");

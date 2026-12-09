@@ -29,6 +29,7 @@ final class FakeTransport implements Transport {
     }
 
     final List<Request> calls = new ArrayList<>();
+    final List<Duration> timeouts = new ArrayList<>();
     private final List<Step> script;
     private int index;
 
@@ -39,6 +40,7 @@ final class FakeTransport implements Transport {
     @Override
     public Response send(Request request, Duration timeout) throws IOException {
         calls.add(request);
+        timeouts.add(timeout);
         Step step = script.get(Math.min(index++, script.size() - 1));
         if (step.failure() != null) {
             throw step.failure();
