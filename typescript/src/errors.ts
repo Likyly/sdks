@@ -43,7 +43,10 @@ export class LikylyError extends Error {
 export class NetworkError extends LikylyError {}
 export class TimeoutError extends LikylyError {}
 export class ValidationError extends LikylyError {}
-/** LIKYLY failed moments ago: the SDK skips calls for a short pause (see `cache.pauseSeconds`). */
+/**
+ * LIKYLY failed moments ago: the circuit breaker is open and recommendations and events are not
+ * sent for a short pause (see the client's `circuit` option). No request was made.
+ */
 export class PausedError extends LikylyError {}
 export class ApiError extends LikylyError {}
 export class AuthenticationError extends ApiError {}

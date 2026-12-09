@@ -15,6 +15,8 @@ export interface Scripted {
   body?: unknown;
   /** Throw instead of answering (a network failure). */
   fail?: Error;
+  /** Answer after this many milliseconds (or fail with the abort, when it comes first). */
+  delayMs?: number;
   /** Never answer until aborted (a hang). */
   hang?: boolean;
 }
@@ -33,6 +35,15 @@ export function fakeFetch(script: Scripted[]) {
     if (step.hang) {
       await new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
     }
+    if (step.delayMs !== undefined) {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, step.delayMs);
+        init?.signal?.addEventListener("abort", () => {
+          clearTimeout(timer);
+          reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+        });
+      });
+    }
     if (step.fail) throw step.fail;
     const payload = step.body === undefined || step.body === null ? null : JSON.stringify(step.body);
     return new Response(payload, { status: step.status ?? 200, headers: { "content-type": "application/json", ...(step.headers ?? {}) } });
@@ -49,7 +60,8 @@ export function makeClient(script: Scripted[], options: Partial<LikylyOptions> =
     fetch,
     maxRetries: 2,
     ...options,
-    _internal: { sleep: async (ms) => void sleeps.push(ms), random: () => 1 }, // no real waiting; jitter = 1 -> the full backoff
+    // no real waiting; jitter = 1 -> the full backoff
+    _internal: { sleep: async (ms) => void sleeps.push(ms), random: () => 1, ...options._internal },
   });
   return { client, calls, sleeps };
 }

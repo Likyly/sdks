@@ -16,8 +16,11 @@ export class EventsResource {
    * Records one event of any type: `view`, `click`, ... or your own (`favorite`, `share`, ...).
    * Event types are open strings - the six helpers below are conveniences, not a closed list.
    *
-   * Retries: a failed call is only retried automatically when it carries an `eventId` (then a
-   * replay is harmless); without one, an ambiguous failure is thrown rather than risking a duplicate.
+   * Never holds a page up (docs/RESILIENCE.md): 2 s time limit by default (`eventTimeout`), no
+   * automatic retry unless `options.maxRetries` asks for one, and while the circuit breaker is
+   * open (LIKYLY failed moments ago) the event is skipped: `PausedError` at once, no request.
+   * A retry only ever happens when the event carries an `eventId` (then a replay is harmless);
+   * without one, an ambiguous failure is thrown rather than risking a duplicate.
    */
   async track(type: string, event: EventInput, options?: RequestOptions): Promise<EventResult> {
     const res = await this.http.request<WireEventResult>({
@@ -25,6 +28,7 @@ export class EventsResource {
       path: `/events/${encodeSegment(requireEventType(type))}`,
       body: eventBody(event),
       idempotent: event.eventId !== undefined,
+      guard: "event",
       options,
     });
     if (type !== "impression") this.onActivity?.();
@@ -39,6 +43,7 @@ export class EventsResource {
       path: "/events/batch",
       body: { events: events.map((e) => ({ event_type: requireEventType(e.type), ...eventBody(e) })) },
       idempotent: events.every((e) => e.eventId !== undefined),
+      guard: "event",
       options,
     });
     if (events.some((e) => e.type !== "impression")) this.onActivity?.();
@@ -101,6 +106,7 @@ export class EventsResource {
       path: "/events/identify",
       body: compact({ user_id: userId, session_id: sessionId, user_token: input.userToken }),
       idempotent: true, // only ever reassigns not-yet-attributed rows - replaying is harmless
+      guard: "event",
       options,
     });
     this.onActivity?.();

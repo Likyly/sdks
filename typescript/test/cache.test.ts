@@ -44,19 +44,18 @@ test("a 4xx is a mistake in the call, not an outage: no pause", async () => {
   assert.equal(calls.length, 2);
 });
 
-test("entries expire and the pause ends", () => {
+test("entries expire, and stay a fallback until staleSeconds", () => {
   let now = 0;
-  const cache = new RecommendCache({ ttlSeconds: 10, pauseSeconds: 5, storage: "memory" }, () => now);
+  const cache = new RecommendCache({ ttlSeconds: 10, staleSeconds: 60, storage: "memory" }, () => now);
   const value = { recommendationId: "r", placement: "p", strategyUsed: "content", items: [] } as never;
   cache.set("k", value);
   now = 9_000;
   assert.equal(cache.get("k"), value);
   now = 10_001;
   assert.equal(cache.get("k"), null);
-  cache.recordFailure();
-  assert.equal(cache.isPaused(), true);
-  now = 15_002;
-  assert.equal(cache.isPaused(), false);
+  assert.equal(cache.getStale("k"), value, "expired but still a fallback");
+  now = 60_001;
+  assert.equal(cache.getStale("k"), null);
 });
 
 test("a block with no current product follows the visit: after a view, the home page asks again", async () => {

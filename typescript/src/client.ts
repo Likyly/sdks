@@ -3,6 +3,7 @@ import { HttpClient } from "./http.js";
 import { EventsResource } from "./resources/events.js";
 import { ItemsResource } from "./resources/items.js";
 import { PlacementsResource } from "./resources/placements.js";
+import { CIRCUIT_KEY, CircuitBreaker, type CircuitOptions } from "./circuit.js";
 import { RecommendCache, type RecommendCacheOptions } from "./recommend-cache.js";
 import { RecommendationsResource } from "./resources/recommendations.js";
 import { UsersResource } from "./resources/users.js";
@@ -28,22 +29,40 @@ export interface LikylyOptions {
    * uses your only catalog.
    */
   catalog?: string;
-  /** Per-request timeout in milliseconds. Default 10000. */
+  /**
+   * Per-request timeout in milliseconds. Default 10000, and 2500 for recommendations and 2000
+   * for events (see `recommendTimeout`, `eventTimeout`). When set, it applies to those too.
+   */
   timeout?: number;
-  /** Automatic retries on transient failures (429, 502, 503, 504, dropped connections). Default 2. Set 0 to disable. */
+  /** Time limit of a recommendation call (placements, `recommendations.*`), in milliseconds. Default `timeout`, else 2500. */
+  recommendTimeout?: number;
+  /** Time limit of an event call (`events.*`), in milliseconds. Default `timeout`, else 2000. */
+  eventTimeout?: number;
+  /**
+   * Automatic retries on transient failures (429, 502, 503, 504, dropped connections). Default 2. Set 0 to disable.
+   * Recommendations and events are never retried unless the call's own `options.maxRetries` asks for it:
+   * a page does not wait on a second attempt.
+   */
   maxRetries?: number;
   /** Appended to the SDK's User-Agent, e.g. `my-shop/1.4`. */
   userAgent?: string;
   /**
-   * Placement recommendations are cached (one hour, per visitor in a browser) and LIKYLY is not
-   * called again for 30 seconds after it fails, so pages fall back to their own content at once.
-   * Tune it (`{ ttlSeconds, pauseSeconds, storage }`) or turn it off with `false`.
+   * Placement recommendations are cached (one hour, per visitor in a browser), and the last good
+   * answer is kept 24 hours as the fallback for when LIKYLY fails or is paused. Tune it
+   * (`{ ttlSeconds, staleSeconds, storage }`) or turn it off with `false`.
    */
   cache?: RecommendCacheOptions | false;
+  /**
+   * The circuit breaker (docs/RESILIENCE.md): after a timeout, a network error, a 5xx or a 429,
+   * recommendations and events are not sent for 30 seconds (or the `Retry-After`, 1 to 300 s) and
+   * fail at once with `PausedError`. In a browser the state is shared by every tab (localStorage
+   * `likyly:circuit`). Tune it (`{ pauseSeconds, storage }`) or turn it off with `false`.
+   */
+  circuit?: CircuitOptions | false;
   /** Custom `fetch` (proxies, tests). Defaults to the global one (Node 18+, browsers, edge runtimes). */
   fetch?: typeof fetch;
   /** @internal test hooks */
-  _internal?: { sleep?: (ms: number) => Promise<void>; random?: () => number };
+  _internal?: { sleep?: (ms: number) => Promise<void>; random?: () => number; now?: () => number };
 }
 
 /**
@@ -83,12 +102,29 @@ export class Likyly {
     const fetchImpl = options.fetch ?? globalThis.fetch?.bind(globalThis);
     if (!fetchImpl) throw new ValidationError("no fetch implementation found: use Node 18+ or pass options.fetch");
 
+    const baseUrl = (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    const now = options._internal?.now ?? Date.now;
+    // One breaker per API address: the default one shares the key every LIKYLY integration of the site reads.
+    const circuit =
+      options.circuit === false
+        ? null
+        : new CircuitBreaker(
+            {
+              pauseSeconds: options.circuit?.pauseSeconds ?? (options.cache ? options.cache.pauseSeconds : undefined),
+              storage: options.circuit?.storage,
+            },
+            baseUrl === DEFAULT_BASE_URL ? CIRCUIT_KEY : `${CIRCUIT_KEY}:${baseUrl}`,
+            now,
+          );
     const http = new HttpClient({
       apiKey: options.apiKey,
-      baseUrl: (options.baseUrl ?? DEFAULT_BASE_URL).replace(/\/+$/, ""),
+      baseUrl,
       catalog: options.catalog,
       timeout: options.timeout ?? 10_000,
+      recommendTimeout: options.recommendTimeout ?? options.timeout ?? 2_500,
+      eventTimeout: options.eventTimeout ?? options.timeout ?? 2_000,
       maxRetries: options.maxRetries ?? 2,
+      circuit,
       userAgent: options.userAgent ? `${USER_AGENT} ${options.userAgent}` : USER_AGENT,
       fetch: fetchImpl,
       sleep: options._internal?.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
@@ -97,7 +133,7 @@ export class Likyly {
 
     this.items = new ItemsResource(http);
     this.users = new UsersResource(http);
-    const cache = options.cache === false ? null : new RecommendCache(options.cache ?? {});
+    const cache = options.cache === false ? null : new RecommendCache(options.cache ?? {}, now);
     this.events = new EventsResource(http, cache ? () => cache.noteActivity() : undefined);
     this.recommendations = new RecommendationsResource(http);
     this.placements = new PlacementsResource(http, cache);

@@ -43,6 +43,7 @@ export class RecommendationsResource {
         debug: request.debug,
       }),
       idempotent: true, // a read: repeating it only mints another recommendationId
+      guard: "recommend",
       options,
     });
     return toRecommendation(res.data);
@@ -103,6 +104,7 @@ export class RecommendationsResource {
       // response_format=object: always the same {recommendation_id, strategy, items} envelope
       query: { response_format: "object", placement: opts.placement, session_id: opts.sessionId, ...extra },
       idempotent: true,
+      guard: "recommend",
       options,
     });
     return toRecommendation(res.data);

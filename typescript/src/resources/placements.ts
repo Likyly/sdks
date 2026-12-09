@@ -2,7 +2,8 @@ import { compact, encodeSegment, requireId } from "../encoding.js";
 import type { HttpClient } from "../http.js";
 import type { PlacementContext, PlacementRecommendOptions, PlacementRecommendResponse, RequestOptions } from "../types.js";
 import { toRecommendedItem, type WireRecommendedItem } from "./recommendations.js";
-import { LikylyError, NetworkError, PausedError, RateLimitError, TimeoutError } from "../errors.js";
+import { PausedError } from "../errors.js";
+import { isOutage } from "../circuit.js";
 import type { RecommendCache } from "../recommend-cache.js";
 
 /**
@@ -28,12 +29,12 @@ export class PlacementsResource {
     const placement = requireId(opts.placement, "placement");
     const body = compact({ context: contextBody(opts.context), limit: opts.limit });
     const key = this.cache ? cacheKey(placement, body, this.cache.visitStamp()) : "";
+    const lastKey = this.cache ? cacheKey(placement, body, null) : "";
     const cached = this.cache?.get(key);
     if (cached) return cached;
-    if (this.cache?.isPaused()) {
-      throw new PausedError(`LIKYLY did not answer a moment ago: calls resume in ${this.cache.pauseRemaining()}s`);
-    }
     try {
+      // Guarded (docs/RESILIENCE.md): 2.5 s by default, no retry, and a PausedError at once,
+      // without a request, while the circuit breaker is open.
       const res = await this.http.request<WirePlacementRecommendation>({
         method: "POST",
         path: `/placements/${encodeSegment(placement)}/recommend`,
@@ -41,14 +42,19 @@ export class PlacementsResource {
         // A read in effect, but each call mints a fresh recommendationId server-side - repeating
         // it on retry is exactly what you'd want for a dropped connection, not a duplicate write.
         idempotent: true,
+        guard: "recommend",
         options,
       });
       const result = toPlacementRecommendation(res.data);
-      this.cache?.recordSuccess();
-      this.cache?.set(key, result);
+      this.cache?.set(key, result, lastKey);
       return result;
     } catch (error) {
-      if (isOutage(error)) this.cache?.recordFailure();
+      // LIKYLY down, overloaded or paused: the last good answer (up to 24 h old) before the
+      // caller's own fallback. A 4xx is a mistake in the call: it is thrown as it is.
+      if (error instanceof PausedError || isOutage(error)) {
+        const stale = this.cache?.getStale(key, lastKey);
+        if (stale) return { ...stale, stale: true };
+      }
       throw error;
     }
   }
@@ -93,20 +99,15 @@ function toPlacementRecommendation(w: WirePlacementRecommendation): PlacementRec
  * Same placement, limit and context = same answer; who the anonymous visitor is does not count.
  * Without a current product (home, listing, cart), or for a signed-in visitor (LIKYLY answers
  * from their history, a purchase included, at once), the answer follows what the visitor did:
- * the step of the visit is part of the key.
+ * the step of the visit is part of the key. `visit` null: the key of the block whatever the step
+ * (the last good answer, served as a fallback).
  */
-function cacheKey(placement: string, body: Record<string, unknown>, visit: number): string {
+function cacheKey(placement: string, body: Record<string, unknown>, visit: number | null): string {
   const context = { ...((body.context as Record<string, unknown> | undefined) ?? {}) };
   delete context.session_id;
   delete context.anonymous_id;
-  const followsVisit = context.current_item_id === undefined || context.user_id !== undefined;
+  const followsVisit = visit !== null && (context.current_item_id === undefined || context.user_id !== undefined);
   const step = followsVisit ? `|visit=${visit}` : "";
   const sorted = Object.fromEntries(Object.entries(context).sort(([a], [b]) => a.localeCompare(b)));
   return `${placement}|${body.limit ?? ""}|${JSON.stringify(sorted)}${step}`;
-}
-
-/** LIKYLY down or overloaded, as opposed to a mistake in the call (4xx). */
-function isOutage(error: unknown): boolean {
-  if (error instanceof NetworkError || error instanceof TimeoutError || error instanceof RateLimitError) return true;
-  return error instanceof LikylyError && (error.statusCode ?? 0) >= 500;
 }

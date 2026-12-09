@@ -1,6 +1,6 @@
 /**
- * Client-side protection for `placements.recommend`, so a page does not call LIKYLY on every
- * view and does not keep hammering it when it is down:
+ * Client-side cache for `placements.recommend`, so a page does not call LIKYLY on every view and
+ * still has something to show when LIKYLY is down:
  *
  * - a cache: an answer is reused for `ttlSeconds` (default one hour) for the same placement,
  *   item and visitor. In a browser it lives in `sessionStorage` (one visitor's tab session:
@@ -11,27 +11,39 @@
  *   visit. Every view, click, add to cart, purchase
  *   or identify sent by this SDK starts a new step (sessionStorage `likyly:visit`, shared by the
  *   tab's pages): back on the home page after a product, the block asks LIKYLY again.
- * - a circuit breaker: after a network error, a timeout or a 5xx, calls fail at once for
- *   `pauseSeconds` (default 30) instead of waiting on LIKYLY, so the page shows its own
- *   fallback straight away. The next call after the pause tries again.
+ * - the last good answer: kept `staleSeconds` (default 24 hours) per block and context, whatever
+ *   the step of the visit, and served when LIKYLY fails or the circuit breaker is open
+ *   (see circuit.ts), before the caller's own fallback.
  */
 import type { PlacementRecommendResponse } from "./types.js";
 
 export interface RecommendCacheOptions {
   /** How long an answer is reused, in seconds. Default 3600. */
   ttlSeconds?: number;
-  /** After LIKYLY fails, how long to skip calls, in seconds. Default 30. Set 0 to always call. */
+  /**
+   * How long the last good answer is kept as a fallback for when LIKYLY fails or is paused, in
+   * seconds. Default 86400 (24 hours). Set 0 to never serve an expired answer.
+   */
+  staleSeconds?: number;
+  /**
+   * After LIKYLY fails, how long to skip calls, in seconds. Default 30. Set 0 to always call.
+   * @deprecated Use the client's `circuit: { pauseSeconds }`; still honoured when `circuit` does not set it.
+   */
   pauseSeconds?: number;
   /** Where answers are kept. Default: "session" in a browser (sessionStorage), "memory" elsewhere. */
   storage?: "session" | "memory";
 }
 
 const PREFIX = "likyly:rec:";
+const LAST = "last:";
 const VISIT_KEY = "likyly:visit";
 const MAX_MEMORY_ENTRIES = 500;
 
 interface Entry {
+  /** End of the normal cache life (epoch ms). */
   expires: number;
+  /** When LIKYLY gave this answer (epoch ms): it is a fallback until `stored + staleSeconds`. */
+  stored?: number;
   value: PlacementRecommendResponse;
 }
 
@@ -48,42 +60,49 @@ function browserStorage(): Storage | null {
 
 export class RecommendCache {
   private readonly ttlMs: number;
-  private readonly pauseMs: number;
+  private readonly staleMs: number;
   private readonly storage: Storage | null;
   private readonly memory = new Map<string, Entry>();
-  private pausedUntil = 0;
   private visit = 0;
 
   constructor(options: RecommendCacheOptions = {}, private readonly now: () => number = Date.now) {
     this.ttlMs = Math.max(0, options.ttlSeconds ?? 3600) * 1000;
-    this.pauseMs = Math.max(0, options.pauseSeconds ?? 30) * 1000;
+    this.staleMs = Math.max(0, options.staleSeconds ?? 86_400) * 1000;
     this.storage = options.storage === "memory" ? null : browserStorage();
   }
 
+  /** A fresh answer (younger than `ttlSeconds`), or null. */
   get(key: string): PlacementRecommendResponse | null {
     if (this.ttlMs === 0) return null;
     const entry = this.read(key);
     if (!entry) return null;
     if (entry.expires <= this.now()) {
-      this.remove(key);
+      if (this.lifeEnd(entry) <= this.now()) this.remove(key);
       return null;
     }
     return entry.value;
   }
 
-  set(key: string, value: PlacementRecommendResponse): void {
-    if (this.ttlMs === 0) return;
-    const entry: Entry = { expires: this.now() + this.ttlMs, value };
-    if (this.storage) {
-      try {
-        this.storage.setItem(PREFIX + key, JSON.stringify(entry));
-        return;
-      } catch {
-        // Storage full or blocked: fall back to memory for this one.
-      }
+  /**
+   * The last good answer for this block and context, younger than `staleSeconds`: the entry of
+   * this step of the visit first, else the last one of any step (`lastKey`).
+   */
+  getStale(key: string, lastKey: string = key): PlacementRecommendResponse | null {
+    if (this.staleMs === 0) return null;
+    for (const k of key === lastKey ? [key] : [key, LAST + lastKey]) {
+      const entry = this.read(k);
+      if (entry?.stored !== undefined && this.now() - entry.stored < this.staleMs) return entry.value;
     }
-    this.memory.set(key, entry);
-    if (this.memory.size > MAX_MEMORY_ENTRIES) this.memory.delete(this.memory.keys().next().value as string);
+    return null;
+  }
+
+  /** `lastKey`: the same block and context whatever the step of the visit (the fallback's key). */
+  set(key: string, value: PlacementRecommendResponse, lastKey: string = key): void {
+    if (this.ttlMs === 0 && this.staleMs === 0) return;
+    const now = this.now();
+    const entry: Entry = { expires: now + this.ttlMs, stored: now, value };
+    this.write(key, entry);
+    if (lastKey !== key && this.staleMs > 0) this.write(LAST + lastKey, { expires: now, stored: now, value });
   }
 
   /** Drop every cached answer of this client (e.g. after a purge in the LIKYLY console). */
@@ -123,22 +142,22 @@ export class RecommendCache {
     }
   }
 
-  /** True while calls are paused after a failure. */
-  isPaused(): boolean {
-    return this.now() < this.pausedUntil;
+  private lifeEnd(entry: Entry): number {
+    return Math.max(entry.expires, (entry.stored ?? 0) + this.staleMs);
   }
 
-  /** Seconds left in the pause (0 when not paused). */
-  pauseRemaining(): number {
-    return Math.max(0, Math.ceil((this.pausedUntil - this.now()) / 1000));
-  }
-
-  recordFailure(): void {
-    if (this.pauseMs > 0) this.pausedUntil = this.now() + this.pauseMs;
-  }
-
-  recordSuccess(): void {
-    this.pausedUntil = 0;
+  private write(key: string, entry: Entry): void {
+    if (this.storage) {
+      try {
+        this.storage.setItem(PREFIX + key, JSON.stringify(entry));
+        return;
+      } catch {
+        // Storage full or blocked: fall back to memory for this one.
+      }
+    }
+    this.memory.delete(key); // re-inserted last: the oldest entry is the one dropped below
+    this.memory.set(key, entry);
+    if (this.memory.size > MAX_MEMORY_ENTRIES) this.memory.delete(this.memory.keys().next().value as string);
   }
 
   private read(key: string): Entry | null {

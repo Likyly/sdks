@@ -213,6 +213,15 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 - **502, 503, 504, dropped connections and timeouts**: retried only when replaying the call is harmless: reads, upserts, deletes, events that carry an `event_id`, and batches where every event has one.
 - An event **without** an `event_id` is never retried after an ambiguous failure, so a flaky network can never record a purchase twice. Set `event_id` on events you care about and they become safe to retry.
 - Other 4xx errors are never retried.
+- **Recommendations and events are never retried** unless the call asks for it (`{ maxRetries }` as its last argument): a page does not wait on a second attempt. See "When LIKYLY is slow or down" below.
+
+## When LIKYLY is slow or down
+
+LIKYLY never blocks your store ([resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md)):
+
+- **Time limit**: recommendations 2.5 s, events 2 s (`recommendTimeout`, `eventTimeout`; a `timeout` you set applies to them too), counted from the moment the call is sent.
+- **Circuit breaker**: after a timeout, a network error, a 5xx or a 429, recommendations and events are not sent for 30 seconds (or the `Retry-After` of a 429 or 503, between 1 s and 300 s) and throw `PausedError` at once, without a request. Other 4xx errors (a setup problem) never pause it; any 2xx, including an `X-Likyly-Cache: DEGRADED` answer, closes it. In a browser its state is shared by every tab of the site (`localStorage` key `likyly:circuit`); elsewhere it is kept in memory per client. Tune it with `circuit: { pauseSeconds, storage }`, turn it off with `circuit: false`.
+- **Fallback**: when LIKYLY fails or is paused, `recommend()` returns the last good answer for the same block and context, up to 24 hours old (`cache.staleSeconds`), with `stale: true`. With none, it throws: show your own products, or nothing.
 
 ## Configuration
 
@@ -222,10 +231,13 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 | Base URL | `baseUrl` | `https://api.likyly.com` |
 | Catalog | `catalog` | your only catalog |
 | Timeout | `timeout` (milliseconds) | 10 000 |
+| Recommendation time limit | `recommendTimeout` (milliseconds) | `timeout` if set, else 2 500 |
+| Event time limit | `eventTimeout` (milliseconds) | `timeout` if set, else 2 000 |
 | Retries | `maxRetries` | 2 |
 | User-Agent suffix | `userAgent` | none |
 | Custom HTTP | `fetch` | global `fetch` |
-| Recommendation cache | `cache`: `{ ttlSeconds, pauseSeconds, storage }` or `false` | 1 hour; 30 s pause after a failure |
+| Recommendation cache | `cache`: `{ ttlSeconds, staleSeconds, storage }` or `false` | 1 hour; last good answer kept 24 hours as a fallback |
+| Circuit breaker | `circuit`: `{ pauseSeconds, storage }` or `false` | 30 s pause after a failure, shared by every tab |
 
 ```js
 const tuned = new Likyly({
@@ -279,7 +291,7 @@ Lists are paginated with `limit` and `offset` (the API's default page is 100 ite
 
 - Identifiers are plain strings and are never coerced: `itemId: 42` is a type error, and a JavaScript caller passing a number gets a `ValidationError`.
 - Request and response fields are `camelCase` (`itemId`, `recommendationId`); the keys inside `properties` are yours and are never renamed.
-- Placement recommendations are cached (one hour, per visitor in a browser, `sessionStorage`). A block with no current product (home, listing, cart), or shown to a signed-in visitor, is asked again after each thing the visitor does (view, click, add to cart, purchase, sign-in). After a network error, a timeout, a 429 or a 5xx, calls pause for 30 seconds and throw `PausedError` at once, so your page shows its fallback instead of waiting. `likyly.clearRecommendationCache()` forgets the cached answers; the LIKYLY console's "Clear cache" button empties the server side.
+- Placement recommendations are cached (one hour, per visitor in a browser, `sessionStorage`). A block with no current product (home, listing, cart), or shown to a signed-in visitor, is asked again after each thing the visitor does (view, click, add to cart, purchase, sign-in). After a network error, a timeout, a 429 or a 5xx, calls pause for 30 seconds: `recommend()` returns the last good answer (up to 24 hours old) or throws `PausedError` at once, so your page shows its fallback instead of waiting. `likyly.clearRecommendationCache()` forgets the cached answers; the LIKYLY console's "Clear cache" button empties the server side.
 
 ## Documentation and support
 

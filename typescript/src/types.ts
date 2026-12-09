@@ -292,6 +292,11 @@ export interface PlacementRecommendResponse {
   /** What the placement actually used: `hybrid`, `content`, `collaborative`, `session` or `popular`. */
   strategyUsed: string;
   items: RecommendedItem[];
+  /**
+   * True when LIKYLY failed or was paused and this is the last good answer for the same block
+   * and context (up to 24 hours old) instead of a new one.
+   */
+  stale?: boolean;
 }
 
 // ---- Per-call options ------------------------------------------------------------------------

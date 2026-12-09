@@ -109,7 +109,8 @@ describe("errors", () => {
 describe("retries", () => {
   it("429 is retried for every request, honoring Retry-After", async () => {
     const { client, calls, sleeps } = makeClient([{ status: 429, headers: { "retry-after": "3" }, body: { detail: "slow down" } }, { body: EVT }]);
-    const result = await client.events.view({ userId: "u", itemId: "i" }); // no eventId: still safe, 429 never reached the app
+    // no eventId: still safe, 429 never reached the app (events retry only when the call asks: a page never waits)
+    const result = await client.events.view({ userId: "u", itemId: "i" }, { maxRetries: 2 });
     assert.equal(result.duplicate, false);
     assert.equal(calls.length, 2);
     assert.deepEqual(sleeps, [3000]);
@@ -141,17 +142,17 @@ describe("retries", () => {
   });
   it("an event WITH eventId is retried: the replay is harmless", async () => {
     const { client, calls } = makeClient([{ status: 503, body: { detail: "x" } }, { body: { ...EVT, event_id: "e1", duplicate: true } }]);
-    const result = await client.events.purchase({ eventId: "e1", userId: "u", itemId: "i" });
+    const result = await client.events.purchase({ eventId: "e1", userId: "u", itemId: "i" }, { maxRetries: 2 });
     assert.equal(calls.length, 2);
     assert.equal(result.duplicate, true);
   });
   it("trackMany is retried only if every event has an eventId", async () => {
     const batch = { received: 2, accepted: 2, duplicates: 0 };
     const a = makeClient([{ status: 503, body: { detail: "x" } }, { body: batch }]);
-    await assert.rejects(() => a.client.events.trackMany([{ type: "view", userId: "u", itemId: "1" }, { type: "view", userId: "u", itemId: "2", eventId: "e" }]));
+    await assert.rejects(() => a.client.events.trackMany([{ type: "view", userId: "u", itemId: "1" }, { type: "view", userId: "u", itemId: "2", eventId: "e" }], { maxRetries: 2 }));
     assert.equal(a.calls.length, 1);
     const b = makeClient([{ status: 503, body: { detail: "x" } }, { body: batch }]);
-    await b.client.events.trackMany([{ type: "view", userId: "u", itemId: "1", eventId: "e1" }, { type: "view", userId: "u", itemId: "2", eventId: "e2" }]);
+    await b.client.events.trackMany([{ type: "view", userId: "u", itemId: "1", eventId: "e1" }, { type: "view", userId: "u", itemId: "2", eventId: "e2" }], { maxRetries: 2 });
     assert.equal(b.calls.length, 2);
   });
   it("client errors (400-499 except 429) are never retried", async () => {

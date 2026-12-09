@@ -1,6 +1,8 @@
+import type { CircuitBreaker } from "./circuit.js";
 import {
   LikylyError,
   NetworkError,
+  PausedError,
   TimeoutError,
   ValidationError,
   errorFromResponse,
@@ -12,7 +14,13 @@ export interface HttpConfig {
   baseUrl: string;
   catalog?: string;
   timeout: number;
+  /** Time limit of a recommendation call (placements, /getRec), in milliseconds. */
+  recommendTimeout: number;
+  /** Time limit of a storefront event call, in milliseconds. */
+  eventTimeout: number;
   maxRetries: number;
+  /** The breaker shared by recommendations and events; null when turned off. */
+  circuit: CircuitBreaker | null;
   userAgent: string;
   fetch: typeof fetch;
   /** Test hooks - not part of the public API. */
@@ -32,6 +40,11 @@ export interface HttpRequest {
    * could record the event twice.
    */
   idempotent: boolean;
+  /**
+   * A call made while a page is built or shown (docs/RESILIENCE.md): its own time limit, no
+   * automatic retry unless the call asks for one, and the circuit breaker.
+   */
+  guard?: "recommend" | "event";
   options?: RequestOptions;
 }
 
@@ -55,7 +68,23 @@ export class HttpClient {
   constructor(private readonly config: HttpConfig) {}
 
   async request<T>(req: HttpRequest): Promise<HttpResponse<T>> {
-    const maxRetries = req.options?.maxRetries ?? this.config.maxRetries;
+    const circuit = req.guard ? this.config.circuit : null;
+    if (circuit?.isOpen()) {
+      throw new PausedError(`LIKYLY did not answer a moment ago: calls resume in ${circuit.remaining()}s`);
+    }
+    try {
+      const res = await this.send<T>(req);
+      circuit?.recordSuccess();
+      return res;
+    } catch (error) {
+      circuit?.recordFailure(error);
+      throw error;
+    }
+  }
+
+  private async send<T>(req: HttpRequest): Promise<HttpResponse<T>> {
+    // A page never waits for a retry: guarded calls are sent once unless the call asks for more.
+    const maxRetries = req.options?.maxRetries ?? (req.guard ? 0 : this.config.maxRetries);
     const url = this.buildUrl(req);
     let attempt = 0;
 
@@ -110,7 +139,10 @@ export class HttpClient {
   }
 
   private async attempt<T>(req: HttpRequest, url: string): Promise<HttpResponse<T>> {
-    const timeoutMs = req.options?.timeout ?? this.config.timeout;
+    // Counted from here, when this call is sent: time spent waiting before it is not counted.
+    const timeoutMs =
+      req.options?.timeout ??
+      (req.guard === "recommend" ? this.config.recommendTimeout : req.guard === "event" ? this.config.eventTimeout : this.config.timeout);
     const controller = new AbortController();
     const userSignal = req.options?.signal;
     let timedOut = false;
