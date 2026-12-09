@@ -19,6 +19,9 @@ public sealed class PlacementsResource
     /// Recommendations for one placement: send whatever context you have (<c>ItemId</c>, <c>UserId</c>, <c>SessionId</c>, ...) -
     /// the placement's own configuration decides the strategy, fallback and filters. Send <c>RecommendationId</c> back on the
     /// events that follow to attribute them.
+    /// <para>Time limit 2 s, no retry. While LIKYLY is paused after a failure (the circuit breaker is open) it sends nothing and
+    /// throws <see cref="CircuitOpenException"/> at once - or returns the last good answer, with
+    /// <see cref="LikylyClientOptions.LastGoodAnswer"/> - so the page shows its own fallback.</para>
     /// </summary>
     public async Task<PlacementRecommendResponse> RecommendAsync(PlacementRecommendRequest request, CancellationToken ct = default)
     {
@@ -35,7 +38,7 @@ public sealed class PlacementsResource
         }
 
         // A read in effect: each call mints a fresh RecommendationId server-side, so a replay after a dropped connection is harmless.
-        return Wire.PlacementRecommendation((await _http.RequestAsync(HttpMethod.Post, $"/placements/{HttpCore.Encode(placement)}/recommend", null, body, true, ct).ConfigureAwait(false)).Data);
+        return Wire.PlacementRecommendation((await _http.GuardedAsync(Guarded.Recommend, HttpMethod.Post, $"/placements/{HttpCore.Encode(placement)}/recommend", body, true, ct).ConfigureAwait(false))!.Data);
     }
 
     private static JsonObject ContextBody(PlacementContext c)

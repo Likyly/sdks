@@ -6,6 +6,7 @@ namespace Likyly;
 /// LikylyException
 /// ├─ NetworkException              no HTTP response (DNS, connection reset, ...)
 /// ├─ RequestTimeoutException       the request timed out
+/// ├─ CircuitOpenException          LIKYLY paused after a failure: a recommendation call sent nothing
 /// ├─ ValidationException           invalid request - caught by the SDK before sending, or 422 from the API
 /// └─ ApiException                  the API answered with an error status
 ///    ├─ AuthenticationException    401 - missing / invalid / revoked API key
@@ -82,6 +83,17 @@ public class NetworkException : LikylyException
 public class RequestTimeoutException : LikylyException
 {
     public RequestTimeoutException(string message, Exception? inner = null) : base(message, inner: inner) { }
+}
+
+/// <summary>
+/// LIKYLY failed moments ago (a timeout, a network error, a 5xx or a 429), so the circuit breaker is open: no request was
+/// sent and the recommendation call failed at once. Show your own fallback (your platform's related products, or nothing).
+/// <see cref="LikylyException.RetryAfter"/> is the number of seconds left in the pause; the first call after it is sent.
+/// </summary>
+public class CircuitOpenException : LikylyException
+{
+    public CircuitOpenException(double retryAfterSeconds)
+        : base($"LIKYLY is paused after a failure: no request sent, calls resume in {(long)Math.Ceiling(retryAfterSeconds)} s - show your own fallback", retryAfter: retryAfterSeconds) { }
 }
 
 /// <summary>Invalid request: caught by the SDK before sending, or a 422 from the API.</summary>

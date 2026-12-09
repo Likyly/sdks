@@ -9,11 +9,15 @@ namespace Likyly;
 /// secret key. <see cref="TrackAsync"/> is the one mechanism; <see cref="ViewAsync"/>, <see cref="ClickAsync"/>, ... are
 /// shortcuts that call it with the matching event type. Event types are open strings (<c>favorite</c>, <c>share</c>, ...):
 /// the six helpers are conveniences, not a closed list.
-/// <para>A failed call is only retried automatically when it carries an <c>EventId</c> (then a replay is harmless);
-/// without one, an ambiguous failure is thrown rather than risking a duplicate.</para>
+/// <para>Every call has a 2 s time limit and goes through the circuit breaker: after LIKYLY failed (a timeout, a network
+/// error, a 5xx or a 429), events are skipped for the pause - nothing is sent, the result says <c>Skipped</c> - and a failed
+/// event is not retried. With <see cref="LikylyClientOptions.CircuitBreaker"/> off (a back-office backfill), a failed call is
+/// retried automatically when it carries an <c>EventId</c> (then a replay is harmless); without one, an ambiguous failure is
+/// thrown rather than risking a duplicate.</para>
 /// </summary>
 public sealed partial class EventsResource
 {
+    private const string SkippedMessage = "skipped: LIKYLY is paused after a failure";
     private readonly HttpCore _http;
 
     internal EventsResource(HttpCore http) => _http = http;
@@ -22,8 +26,11 @@ public sealed partial class EventsResource
     private static partial Regex TypePattern();
 
     /// <summary>Records one event of any type. Needs <c>ItemId</c> and a <c>UserId</c> and/or a <c>SessionId</c>.</summary>
-    public async Task<EventResult> TrackAsync(string type, EventInput evt, CancellationToken ct = default) =>
-        Wire.EventResult((await _http.RequestAsync(HttpMethod.Post, $"/events/{HttpCore.Encode(CheckType(type))}", null, ToWire(evt), evt.EventId is not null, ct).ConfigureAwait(false)).Data);
+    public async Task<EventResult> TrackAsync(string type, EventInput evt, CancellationToken ct = default)
+    {
+        var result = await _http.GuardedAsync(Guarded.Event, HttpMethod.Post, $"/events/{HttpCore.Encode(CheckType(type))}", ToWire(evt), evt.EventId is not null, ct).ConfigureAwait(false);
+        return result is null ? new EventResult(SkippedMessage, evt.EventId, false) { Skipped = true } : Wire.EventResult(result.Data);
+    }
 
     /// <summary>Up to 1000 events in one call, each with its own <c>Type</c>. All-or-nothing validation.</summary>
     public async Task<EventBatchResult> TrackManyAsync(IReadOnlyList<TypedEventInput> events, CancellationToken ct = default)
@@ -46,7 +53,8 @@ public sealed partial class EventsResource
         }
 
         var allIdempotent = events.All(e => e.EventId is not null);
-        return Wire.EventBatch((await _http.RequestAsync(HttpMethod.Post, "/events/batch", null, new JsonObject { ["events"] = array }, allIdempotent, ct).ConfigureAwait(false)).Data);
+        var result = await _http.GuardedAsync(Guarded.Event, HttpMethod.Post, "/events/batch", new JsonObject { ["events"] = array }, allIdempotent, ct).ConfigureAwait(false);
+        return result is null ? new EventBatchResult(0, 0, 0) { Skipped = true } : Wire.EventBatch(result.Data);
     }
 
     /// <summary>The item was shown to the visitor (send the <c>RecommendationId</c> it came with).</summary>
@@ -79,7 +87,8 @@ public sealed partial class EventsResource
         };
 
         // Only ever reassigns not-yet-attributed interactions: replaying it is harmless.
-        return Wire.Identify((await _http.RequestAsync(HttpMethod.Post, "/events/identify", null, body, true, ct).ConfigureAwait(false)).Data);
+        var result = await _http.GuardedAsync(Guarded.Event, HttpMethod.Post, "/events/identify", body, true, ct).ConfigureAwait(false);
+        return result is null ? new IdentifyResult(0) { Skipped = true } : Wire.Identify(result.Data);
     }
 
     private static string CheckType(string? type) =>

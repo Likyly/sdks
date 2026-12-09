@@ -17,8 +17,34 @@ public sealed class LikylyClientOptions
     /// <summary>Which of your catalogs to use, if your account has several (omit it if you have one).</summary>
     public string? Catalog { get; init; }
 
-    /// <summary>Per-request timeout. Default 10 s.</summary>
+    /// <summary>Per-request timeout of every call but recommendations and events (see <see cref="RecommendTimeout"/>). Default 10 s.</summary>
     public TimeSpan Timeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Time limit of a recommendation call (<c>Placements.RecommendAsync</c>, <c>Recommendations.GetAsync</c>), counted from
+    /// the moment it is sent. Default 2 s: a page is never held longer by LIKYLY.
+    /// </summary>
+    public TimeSpan RecommendTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Time limit of an event call (<c>Events</c>: track, track many, identify and the shortcuts). Default 2 s.</summary>
+    public TimeSpan EventTimeout { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The circuit breaker of recommendations and events, on by default: after a timeout, a network error, a 5xx or a 429,
+    /// nothing is sent for 30 s (or the <c>Retry-After</c> of a 429 / 503, between 1 and 300 s) - recommendations throw
+    /// <see cref="CircuitOpenException"/> at once and events are skipped - and those calls are never retried. Turn it off for
+    /// back-office jobs (an event backfill) that must send everything: the calls are then retried like the others.
+    /// </summary>
+    public bool CircuitBreaker { get; init; } = true;
+
+    /// <summary>Where the circuit breaker keeps its state. Default: in this client's memory. Share one to share the state.</summary>
+    public ICircuitStore? CircuitStore { get; init; }
+
+    /// <summary>
+    /// When LIKYLY fails or the breaker is open, return the last good answer of the same recommendation call (same placement
+    /// and context) if it is less than 24 hours old, instead of throwing. Kept in memory. Default false.
+    /// </summary>
+    public bool LastGoodAnswer { get; init; }
 
     /// <summary>Automatic retries on transient failures - 429, 502, 503, 504, dropped connections. Default 2; 0 disables.</summary>
     public int MaxRetries { get; init; } = 2;
@@ -56,7 +82,7 @@ public sealed class LikylyClient
     {
     }
 
-    internal LikylyClient(LikylyClientOptions options, HttpClient? httpClient, Func<TimeSpan, CancellationToken, Task>? delay, Func<double>? random)
+    internal LikylyClient(LikylyClientOptions options, HttpClient? httpClient, Func<TimeSpan, CancellationToken, Task>? delay, Func<double>? random, Func<long>? nowMs = null)
     {
         if (string.IsNullOrWhiteSpace(options?.ApiKey))
         {
@@ -70,7 +96,16 @@ public sealed class LikylyClient
             options.Catalog,
             options.Timeout,
             options.MaxRetries,
-            options.UserAgent is null ? $"likyly-dotnet/{Version}" : $"likyly-dotnet/{Version} {options.UserAgent}");
+            options.UserAgent is null ? $"likyly-dotnet/{Version}" : $"likyly-dotnet/{Version} {options.UserAgent}",
+            options.RecommendTimeout,
+            options.EventTimeout,
+            options.CircuitBreaker ? options.CircuitStore ?? new InMemoryCircuitStore() : null,
+            options.LastGoodAnswer);
+        if (nowMs is not null)
+        {
+            http.NowMs = nowMs;
+        }
+
         if (delay is not null)
         {
             http.Delay = delay;

@@ -204,6 +204,7 @@ Errors are typed (every one is a `LikylyException`). Catch the specific ones you
 | `ApiException` | Any other error status from the API (the four rows above are its subtypes) |
 | `NetworkException` | No HTTP response: DNS, connection reset, TLS |
 | `RequestTimeoutException` | The request timed out |
+| `CircuitOpenException` | A recommendation call while LIKYLY is paused after a failure: nothing was sent, `RetryAfter` is the number of seconds left. Show your own fallback |
 
 Errors that come from the API carry `StatusCode`, `RequestId`, `RetryAfter` (seconds), `Body`. Quote the request id when you contact support.
 
@@ -222,9 +223,31 @@ catch (RateLimitException e)
 }
 ```
 
+## When LIKYLY is slow or down
+
+A page is never held by LIKYLY. The recommendation calls (`Placements.RecommendAsync`, `Recommendations.GetAsync`) and the event calls (`Events`) follow LIKYLY's [resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md):
+
+- **Time limit**: 2 s per call, counted from the moment it is sent (`RecommendTimeout`, `EventTimeout`).
+- **Circuit breaker**, one per client: the first timeout, network error, 5xx or 429 opens it for 30 s (a 429 or 503 with `Retry-After` sets the pause instead, between 1 and 300 s). While it is open nothing is sent: recommendation calls throw `CircuitOpenException` at once, events are skipped (their result has `Skipped = true`). The first call after the pause is sent; a success closes it, a failure opens it again. Other 4xx errors are thrown as usual and never open it; a 2xx (even `X-Likyly-Cache: DEGRADED`) is a success. These calls are sent once, never retried.
+- **Fallback**: with `LastGoodAnswer = true`, a failed or skipped recommendation call returns the last good answer of the same call (same placement and context) when it is less than 24 hours old. Otherwise, show your own products (or nothing):
+
+```csharp
+PlacementRecommendResponse? recs;
+try
+{
+    recs = await likyly.Placements.RecommendAsync(request, ct);
+}
+catch (LikylyException e) when (e is CircuitOpenException or RequestTimeoutException or NetworkException or ApiException)
+{
+    recs = null; // show your platform's related products, or hide the block
+}
+```
+
+The breaker's state is in this client's memory. To share it across processes or servers, implement `ICircuitStore` (`GetAsync(key)` and `SetAsync(key, value, ttl)`) on Redis or `IDistributedCache` and pass it as `CircuitStore`. Back-office calls (items, users, the advanced recommendations) are not covered: they report LIKYLY's errors as they are. For a back-office job that must send every event (a backfill), build a client with `CircuitBreaker = false`: its events are then retried as below.
+
 ## Retries and timeouts
 
-The SDK retries transient failures for you (2 retries by default, exponential backoff from 0.5 s capped at 8 s, with full jitter):
+Outside the calls above (and for every call with `CircuitBreaker = false`), the SDK retries transient failures for you (2 retries by default, exponential backoff from 0.5 s capped at 8 s, with full jitter):
 
 - **429**: always retried, honouring `Retry-After`. A `Retry-After` longer than 60 s is not waited for: the rate-limit error is returned instead.
 - **502, 503, 504, dropped connections and timeouts**: retried only when replaying the call is harmless: reads, upserts, deletes, events that carry an `event_id`, and batches where every event has one.
@@ -239,6 +262,11 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 | Base URL | `BaseUrl` | `https://api.likyly.com` |
 | Catalog | `Catalog` | your only catalog |
 | Timeout | `Timeout` (`TimeSpan`) | 10 s |
+| Recommendation time limit | `RecommendTimeout` (`TimeSpan`) | 2 s |
+| Event time limit | `EventTimeout` (`TimeSpan`) | 2 s |
+| Circuit breaker | `CircuitBreaker` | `true` |
+| Circuit breaker state | `CircuitStore` (`ICircuitStore`) | in memory, per client |
+| Last good answer as fallback | `LastGoodAnswer` | `false` |
 | Retries | `MaxRetries` | 2 |
 | User-Agent suffix | `UserAgent` | none |
 | Custom HTTP | `new LikylyClient(options, httpClient)` | a new `HttpClient` |
@@ -247,13 +275,15 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 var tuned = new LikylyClient(new LikylyClientOptions
 {
     ApiKey = Environment.GetEnvironmentVariable("LIKYLY_SECRET_KEY")!,
-    Timeout = TimeSpan.FromSeconds(5), // per attempt (default 10 s)
+    Timeout = TimeSpan.FromSeconds(5), // per attempt (default 10 s), except recommendations and events
+    RecommendTimeout = TimeSpan.FromMilliseconds(1500), // a recommendation call's time limit (default 2 s)
+    LastGoodAnswer = true, // when LIKYLY fails, the last good answer (up to 24 h old) instead of an error
     MaxRetries = 3, // automatic retries on 429 / 502 / 503 / 504 / network errors (default 2, 0 disables)
     UserAgent = "my-shop/1.4", // appended to the SDK's User-Agent
 });
 ```
 
-Pass a `CancellationToken` as the last argument; the client's `Timeout` applies per attempt. Register `LikylyClient` as a singleton (`services.AddSingleton(...)`).
+Pass a `CancellationToken` as the last argument; the client's `Timeout` (or `RecommendTimeout` / `EventTimeout`) applies per attempt. Register `LikylyClient` as a singleton (`services.AddSingleton(...)`).
 
 ## API reference
 

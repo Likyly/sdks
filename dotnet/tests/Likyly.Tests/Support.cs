@@ -5,7 +5,7 @@ using Likyly;
 namespace Likyly.Tests;
 
 /// <summary>One scripted step: a response, or an exception to throw.</summary>
-internal sealed record Step(int Status = 200, string? Body = null, Dictionary<string, string>? Headers = null, Exception? Failure = null);
+internal sealed record Step(int Status = 200, string? Body = null, Dictionary<string, string>? Headers = null, Exception? Failure = null, TimeSpan? Delay = null);
 
 internal sealed record Recorded(HttpMethod Method, string RawPathAndQuery, Uri Uri, Dictionary<string, string> Headers, string? ContentType, string? Body);
 
@@ -28,6 +28,11 @@ internal sealed class FakeHandler : HttpMessageHandler
         Calls.Add(new Recorded(request.Method, raw[raw.IndexOf('/', raw.IndexOf("//", StringComparison.Ordinal) + 2)..], request.RequestUri, headers, request.Content?.Headers.ContentType?.MediaType, body));
 
         var step = _script[Math.Min(_index++, _script.Count - 1)];
+        if (step.Delay is { } delay)
+        {
+            await Task.Delay(delay, ct); // a slow LIKYLY: the SDK's time limit cancels ct
+        }
+
         if (step.Failure is not null)
         {
             throw step.Failure;
@@ -53,11 +58,18 @@ internal static class Harness
     public static (LikylyClient Client, FakeHandler Handler, List<TimeSpan> Sleeps) Make(int maxRetries, params Step[] script) =>
         Make(new LikylyClientOptions { ApiKey = "sk_test", BaseUrl = "https://api.example.test", MaxRetries = maxRetries, Timeout = TimeSpan.FromSeconds(5) }, script);
 
-    public static (LikylyClient Client, FakeHandler Handler, List<TimeSpan> Sleeps) Make(LikylyClientOptions options, params Step[] script)
+    /// <summary>The circuit breaker off (a back-office backfill): events are retried as they always were.</summary>
+    public static (LikylyClient Client, FakeHandler Handler, List<TimeSpan> Sleeps) MakeWithoutBreaker(params Step[] script) =>
+        Make(new LikylyClientOptions { ApiKey = "sk_test", BaseUrl = "https://api.example.test", MaxRetries = 2, Timeout = TimeSpan.FromSeconds(5), CircuitBreaker = false }, script);
+
+    public static (LikylyClient Client, FakeHandler Handler, List<TimeSpan> Sleeps) Make(LikylyClientOptions options, params Step[] script) =>
+        Make(options, null, script);
+
+    public static (LikylyClient Client, FakeHandler Handler, List<TimeSpan> Sleeps) Make(LikylyClientOptions options, Func<long>? nowMs, params Step[] script)
     {
         var handler = new FakeHandler(script);
         var sleeps = new List<TimeSpan>();
-        var client = new LikylyClient(options, new HttpClient(handler), (d, _) => { sleeps.Add(d); return Task.CompletedTask; }, () => 1.0);
+        var client = new LikylyClient(options, new HttpClient(handler), (d, _) => { sleeps.Add(d); return Task.CompletedTask; }, () => 1.0, nowMs);
         return (client, handler, sleeps);
     }
 }

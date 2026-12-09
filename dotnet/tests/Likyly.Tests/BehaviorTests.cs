@@ -180,7 +180,7 @@ public class BehaviorTests
     [Fact]
     public async Task A429IsRetriedForEveryRequestHonoringRetryAfter()
     {
-        var (client, handler, sleeps) = Harness.Make(2, new Step(429, """{"detail":"slow"}""", new() { ["Retry-After"] = "3" }), new Step(Body: Evt));
+        var (client, handler, sleeps) = Harness.MakeWithoutBreaker(new Step(429, """{"detail":"slow"}""", new() { ["Retry-After"] = "3" }), new Step(Body: Evt));
         Assert.False((await client.Events.ViewAsync(E())).Duplicate); // no eventId: still safe - 429 never reached the app
         Assert.Equal(2, handler.Calls.Count);
         Assert.Equal([TimeSpan.FromSeconds(3)], sleeps);
@@ -220,7 +220,7 @@ public class BehaviorTests
     {
         foreach (var first in new[] { new Step(503, """{"detail":"x"}"""), new Step(Failure: new HttpRequestException("reset")), new Step(Failure: new TaskCanceledException()) })
         {
-            var (client, handler, _) = Harness.Make(2, first, new Step(Body: Evt));
+            var (client, handler, _) = Harness.MakeWithoutBreaker(first, new Step(Body: Evt));
             await Assert.ThrowsAnyAsync<LikylyException>(() => client.Events.PurchaseAsync(E()));
             Assert.Single(handler.Calls);
         }
@@ -229,7 +229,7 @@ public class BehaviorTests
     [Fact]
     public async Task AnEventWithEventIdIsRetriedTheReplayIsHarmless()
     {
-        var (client, handler, _) = Harness.Make(2, new Step(503, """{"detail":"x"}"""), new Step(Body: """{"message":"dup","event_id":"e1","duplicate":true}"""));
+        var (client, handler, _) = Harness.MakeWithoutBreaker(new Step(503, """{"detail":"x"}"""), new Step(Body: """{"message":"dup","event_id":"e1","duplicate":true}"""));
         Assert.True((await client.Events.PurchaseAsync(E(eventId: "e1"))).Duplicate);
         Assert.Equal(2, handler.Calls.Count);
     }
@@ -239,10 +239,10 @@ public class BehaviorTests
     {
         const string batch = """{"received":2,"accepted":2,"duplicates":0}""";
         TypedEventInput T(string item, string? eventId) => new() { Type = "view", ItemId = item, UserId = "u", EventId = eventId };
-        var (a, ha, _) = Harness.Make(2, new Step(503, """{"detail":"x"}"""), new Step(Body: batch));
+        var (a, ha, _) = Harness.MakeWithoutBreaker(new Step(503, """{"detail":"x"}"""), new Step(Body: batch));
         await Assert.ThrowsAsync<ApiException>(() => a.Events.TrackManyAsync([T("1", null), T("2", "e")]));
         Assert.Single(ha.Calls);
-        var (b, hb, _) = Harness.Make(2, new Step(503, """{"detail":"x"}"""), new Step(Body: batch));
+        var (b, hb, _) = Harness.MakeWithoutBreaker(new Step(503, """{"detail":"x"}"""), new Step(Body: batch));
         await b.Events.TrackManyAsync([T("1", "a"), T("2", "b")]);
         Assert.Equal(2, hb.Calls.Count);
     }

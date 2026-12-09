@@ -101,10 +101,18 @@ public sealed record TypedEventInput : EventInput
 }
 
 /// <summary>Result of one tracked event. <paramref name="Duplicate"/> is true if this EventId was already recorded - nothing was written.</summary>
-public sealed record EventResult(string Message, string? EventId, bool Duplicate);
+public sealed record EventResult(string Message, string? EventId, bool Duplicate)
+{
+    /// <summary>True if nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).</summary>
+    public bool Skipped { get; init; }
+}
 
 /// <summary>Result of <c>Events.TrackManyAsync</c>. <paramref name="Duplicates"/> = events skipped because their EventId was already recorded.</summary>
-public sealed record EventBatchResult(int Received, int Accepted, int Duplicates);
+public sealed record EventBatchResult(int Received, int Accepted, int Duplicates)
+{
+    /// <summary>True if nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).</summary>
+    public bool Skipped { get; init; }
+}
 
 /// <summary>For <c>Events.IdentifyAsync</c>: the user who just signed in, and the anonymous session they browsed under.</summary>
 public sealed record IdentifyInput
@@ -114,7 +122,11 @@ public sealed record IdentifyInput
 }
 
 /// <summary>Result of <c>Events.IdentifyAsync</c>. <paramref name="LinkedInteractions"/> = how many of the session's past interactions now belong to the user.</summary>
-public sealed record IdentifyResult(int LinkedInteractions);
+public sealed record IdentifyResult(int LinkedInteractions)
+{
+    /// <summary>True if nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).</summary>
+    public bool Skipped { get; init; }
+}
 
 // ---- Recommendations -------------------------------------------------------------------------
 

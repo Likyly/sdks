@@ -34,7 +34,22 @@ internal sealed class HttpCore
 
     internal Func<double> Random { get; set; } = System.Random.Shared.NextDouble;
 
-    public HttpCore(HttpClient http, string apiKey, string baseUrl, string? catalog, TimeSpan timeout, int maxRetries, string userAgent)
+    /// <summary>Test hook: the clock of the circuit breaker and the last good answers, in epoch milliseconds.</summary>
+    internal Func<long> NowMs { get; set; } = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    private const long PauseMs = 30_000;
+    private const long MinPauseMs = 1_000;
+    private const long MaxPauseMs = 300_000;
+
+    private readonly TimeSpan _recommendTimeout;
+    private readonly TimeSpan _eventTimeout;
+    private readonly ICircuitStore? _circuitStore;
+    private readonly string _circuitKey;
+    private readonly LastGoodAnswers? _lastGood;
+
+    // circuitStore: where the circuit breaker keeps its state; null turns the breaker off.
+    public HttpCore(HttpClient http, string apiKey, string baseUrl, string? catalog, TimeSpan timeout, int maxRetries, string userAgent,
+                    TimeSpan recommendTimeout, TimeSpan eventTimeout, ICircuitStore? circuitStore, bool lastGoodAnswer)
     {
         _http = http;
         _apiKey = apiKey;
@@ -43,19 +58,118 @@ internal sealed class HttpCore
         _timeout = timeout;
         _maxRetries = maxRetries;
         _userAgent = userAgent;
+        _recommendTimeout = recommendTimeout;
+        _eventTimeout = eventTimeout;
+        _circuitStore = circuitStore;
+        _circuitKey = "likyly:circuit:" + baseUrl;
+        _lastGood = lastGoodAnswer ? new LastGoodAnswers() : null;
+    }
+
+    /// <summary>
+    /// A recommendation or event call (docs/RESILIENCE.md): its own time limit, and the circuit breaker. With the breaker
+    /// on, the call is sent once (a retry would make the page wait again); while the breaker is open nothing is sent - a
+    /// recommendation throws <see cref="CircuitOpenException"/> (or returns the last good answer), an event returns null
+    /// (skipped). With the breaker off, it is retried like any other call.
+    /// </summary>
+    public async Task<Result?> GuardedAsync(Guarded kind, HttpMethod method, string path, JsonObject? body, bool idempotent, CancellationToken ct)
+    {
+        var limit = kind == Guarded.Recommend ? _recommendTimeout : _eventTimeout;
+        var uri = BuildUri(path, null);
+        if (_circuitStore is null)
+        {
+            return await SendAsync(method, uri, body, idempotent, limit, ct).ConfigureAwait(false);
+        }
+
+        var fallbackKey = kind == Guarded.Recommend && _lastGood is not null ? $"{method} {uri} {body?.ToJsonString()}" : null;
+        var remaining = await PauseRemainingMsAsync(_circuitStore, ct).ConfigureAwait(false);
+        if (remaining > 0)
+        {
+            if (kind == Guarded.Event)
+            {
+                return null;
+            }
+
+            return LastGood(fallbackKey) ?? throw new CircuitOpenException(remaining / 1000.0);
+        }
+
+        try
+        {
+            var result = await OnceAsync(method, uri, body, limit, ct).ConfigureAwait(false);
+            if (fallbackKey is not null)
+            {
+                _lastGood!.Put(fallbackKey, result, NowMs());
+            }
+
+            return result;
+        }
+        catch (LikylyException error) when (Trips(error))
+        {
+            await OpenAsync(_circuitStore, error, ct).ConfigureAwait(false);
+            if (LastGood(fallbackKey) is { } stale)
+            {
+                return stale;
+            }
+
+            throw;
+        }
+    }
+
+    private Result? LastGood(string? key) => key is null ? null : _lastGood!.Get(key, NowMs());
+
+    /// <summary>A timeout, a network error, a 5xx or a 429: LIKYLY down or overloaded, not a mistake in the call.</summary>
+    internal static bool Trips(LikylyException e) =>
+        e is RequestTimeoutException or NetworkException || e.StatusCode is 429 or >= 500;
+
+    /// <summary>30 s, or the Retry-After of a 429 / 503 between 1 s and 300 s.</summary>
+    internal static long PauseFor(LikylyException e) =>
+        e.StatusCode is 429 or 503 && e.RetryAfter is { } seconds
+            ? Math.Clamp((long)Math.Ceiling(seconds * 1000), MinPauseMs, MaxPauseMs)
+            : PauseMs;
+
+    private async Task<long> PauseRemainingMsAsync(ICircuitStore store, CancellationToken ct)
+    {
+        string? value;
+        try
+        {
+            value = await store.GetAsync(_circuitKey, ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return 0; // an unreachable store must never block LIKYLY
+        }
+
+        return long.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var until)
+            ? Math.Max(0, until - NowMs())
+            : 0;
+    }
+
+    private async Task OpenAsync(ICircuitStore store, LikylyException error, CancellationToken ct)
+    {
+        var pause = PauseFor(error);
+        try
+        {
+            var until = (NowMs() + pause).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            await store.SetAsync(_circuitKey, until, TimeSpan.FromMilliseconds(pause), ct).ConfigureAwait(false);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // the store is down: this call still failed, the next one is sent
+        }
     }
 
     // idempotent: safe to send again if the outcome is unknown (a timeout, a 5xx, a dropped connection)? False for
     // events without an EventId, where a blind retry could record the event twice.
-    public async Task<Result> RequestAsync(HttpMethod method, string path, IEnumerable<KeyValuePair<string, string>>? query, JsonObject? body, bool idempotent, CancellationToken ct)
+    public Task<Result> RequestAsync(HttpMethod method, string path, IEnumerable<KeyValuePair<string, string>>? query, JsonObject? body, bool idempotent, CancellationToken ct) =>
+        SendAsync(method, BuildUri(path, query), body, idempotent, _timeout, ct);
+
+    private async Task<Result> SendAsync(HttpMethod method, Uri uri, JsonObject? body, bool idempotent, TimeSpan limit, CancellationToken ct)
     {
-        var uri = BuildUri(path, query);
         var attempt = 0;
         while (true)
         {
             try
             {
-                return await OnceAsync(method, uri, body, ct).ConfigureAwait(false);
+                return await OnceAsync(method, uri, body, limit, ct).ConfigureAwait(false);
             }
             catch (LikylyException error)
             {
@@ -114,7 +228,7 @@ internal sealed class HttpCore
         return new Uri(sb.ToString(), UriKind.Absolute);
     }
 
-    private async Task<Result> OnceAsync(HttpMethod method, Uri uri, JsonObject? body, CancellationToken ct)
+    private async Task<Result> OnceAsync(HttpMethod method, Uri uri, JsonObject? body, TimeSpan limit, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(method, uri);
         request.Headers.TryAddWithoutValidation("X-API-Key", _apiKey);
@@ -126,7 +240,7 @@ internal sealed class HttpCore
         }
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(_timeout);
+        timeout.CancelAfter(limit);
 
         HttpResponseMessage response;
         string text;
@@ -137,7 +251,7 @@ internal sealed class HttpCore
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new RequestTimeoutException($"LIKYLY request timed out after {(int)_timeout.TotalMilliseconds} ms");
+            throw new RequestTimeoutException($"LIKYLY request timed out after {(int)limit.TotalMilliseconds} ms");
         }
         catch (HttpRequestException e)
         {

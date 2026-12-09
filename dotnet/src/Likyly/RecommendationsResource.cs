@@ -54,7 +54,7 @@ public sealed class RecommendationsResource
             body["debug"] = true;
         }
 
-        return Wire.Recommendation((await _http.RequestAsync(HttpMethod.Post, "/getRec", null, body, true, ct).ConfigureAwait(false)).Data);
+        return Wire.Recommendation((await _http.GuardedAsync(Guarded.Recommend, HttpMethod.Post, "/getRec", body, true, ct).ConfigureAwait(false))!.Data);
     }
 
     // ---- Advanced Recommendations: ids travel in the URL path here, so they cannot contain "/" ----
