@@ -7,8 +7,12 @@ module Likyly
   #
   # An event needs an +item_id+ and a +user_id+ or a +session_id+ (or both: that ties an anonymous session to the
   # user). Every event method also accepts +timeout:+ and +max_retries:+.
+  #
+  # Resilience: an event call waits 2 s at most (unless you set a timeout). While the client's circuit breaker is
+  # open (LIKYLY failed a moment ago), nothing is sent and the result has +skipped?+ true - the page is never delayed.
   class Events
     EVENT_TYPE = /\A[A-Za-z0-9_-]{1,64}\z/
+    SKIPPED = "skipped: LIKYLY is paused after a failure"
 
     # @api private
     def initialize(http)
@@ -38,8 +42,11 @@ module Likyly
       body = event_body(item_id: item_id, user_id: user_id, session_id: session_id, recommendation_id: recommendation_id,
                         placement: placement, quantity: quantity, occurred_at: occurred_at, properties: properties, event_id: event_id)
       response = @http.request("POST", "/events/#{Support.encode(require_type(type))}", body: body, idempotent: !event_id.nil?,
-                                                                                            timeout: timeout, max_retries: max_retries).json
-      EventResult.new(message: response["message"], event_id: response["event_id"], duplicate: response["duplicate"] == true)
+                                                                                            timeout: timeout, max_retries: max_retries, guard: :event)
+      return EventResult.new(message: SKIPPED, event_id: event_id, duplicate: false, skipped: true) if response.nil?
+
+      response = response.json
+      EventResult.new(message: response["message"], event_id: response["event_id"], duplicate: response["duplicate"] == true, skipped: false)
     end
 
     # Up to 1000 events in one call, each a Hash with its own +type:+. All-or-nothing validation.
@@ -57,8 +64,12 @@ module Likyly
         event_body(**BODY_KEYS.to_h { |k| [k, e[k]] }).merge("event_type" => require_type(e[:type]))
       end
       idempotent = events.all? { |e| !e[:event_id].nil? }
-      r = @http.request("POST", "/events/batch", body: { "events" => entries }, idempotent: idempotent, timeout: timeout, max_retries: max_retries).json
-      EventBatchResult.new(received: r["received"], accepted: r["accepted"], duplicates: r["duplicates"])
+      r = @http.request("POST", "/events/batch", body: { "events" => entries }, idempotent: idempotent, timeout: timeout,
+                                                 max_retries: max_retries, guard: :event)
+      return EventBatchResult.new(received: entries.size, accepted: 0, duplicates: 0, skipped: true) if r.nil?
+
+      r = r.json
+      EventBatchResult.new(received: r["received"], accepted: r["accepted"], duplicates: r["duplicates"], skipped: false)
     end
 
     # The item was shown to the visitor (send the +recommendation_id+ it came with).
@@ -90,8 +101,10 @@ module Likyly
     def identify(user_id:, session_id:, timeout: nil, max_retries: nil)
       body = { "user_id" => Support.require_id(user_id, "user_id"), "session_id" => Support.require_id(session_id, "session_id") }
       # Only ever reassigns not-yet-attributed interactions: replaying it is harmless, so it is retried.
-      r = @http.request("POST", "/events/identify", body: body, idempotent: true, timeout: timeout, max_retries: max_retries).json
-      IdentifyResult.new(linked_interactions: r["linked_interactions"])
+      r = @http.request("POST", "/events/identify", body: body, idempotent: true, timeout: timeout, max_retries: max_retries, guard: :event)
+      return IdentifyResult.new(linked_interactions: 0, skipped: true) if r.nil?
+
+      IdentifyResult.new(linked_interactions: r.json["linked_interactions"], skipped: false)
     end
 
     BODY_KEYS = %i[item_id user_id session_id recommendation_id placement quantity occurred_at properties event_id].freeze

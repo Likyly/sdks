@@ -5,6 +5,10 @@ module Likyly
   # are the *Advanced Recommendations* - one strategy at a time.
   #
   # Every method also accepts +timeout:+ and +max_retries:+ to override the client's for that call.
+  #
+  # Resilience: each call waits 2 s at most (unless you set a timeout). While the client's circuit breaker is open
+  # (LIKYLY failed a moment ago) it raises Likyly::CircuitOpenError at once without sending anything - or returns
+  # the last good answer when the client has +last_good_fallback: true+.
   class Recommendations
     # @api private
     def initialize(http)
@@ -33,7 +37,8 @@ module Likyly
         "placement" => placement, "count" => limit, "debug" => debug ? true : nil
       )
       # A read: repeating it only mints another recommendation_id, so it is retried.
-      Wire.recommendation(@http.request("POST", "/getRec", body: body, idempotent: true, timeout: timeout, max_retries: max_retries).json)
+      Wire.recommendation(@http.request("POST", "/getRec", body: body, idempotent: true, timeout: timeout, max_retries: max_retries,
+                                                         guard: :recommend).json)
     end
 
     # ---- Advanced Recommendations --------------------------------------------------------------------------
@@ -95,7 +100,8 @@ module Likyly
     def advanced(path, placement, session_id, extra, timeout, max_retries)
       # response_format=object: always the same {recommendation_id, strategy, items} envelope
       query = { "response_format" => "object", "placement" => placement, "session_id" => session_id }.merge(extra)
-      Wire.recommendation(@http.request("GET", path, query: query, idempotent: true, timeout: timeout, max_retries: max_retries).json)
+      Wire.recommendation(@http.request("GET", path, query: query, idempotent: true, timeout: timeout, max_retries: max_retries,
+                                                        guard: :recommend).json)
     end
   end
 end

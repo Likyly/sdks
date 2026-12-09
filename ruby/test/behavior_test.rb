@@ -213,8 +213,9 @@ end
 class RetriesTest < Minitest::Test
   include Helpers
 
+  # Events go through the circuit breaker (no retry: its first failure opens it); these retry tests turn it off.
   def test_a_429_is_retried_for_every_request_honoring_retry_after
-    h = harness([{ status: 429, headers: { "Retry-After" => "3" }, body: { "detail" => "slow down" } }, { body: EVT }])
+    h = harness([{ status: 429, headers: { "Retry-After" => "3" }, body: { "detail" => "slow down" } }, { body: EVT }], circuit_breaker: false)
     result = h.client.events.view(user_id: "u", item_id: "i") # no event_id: still safe, a 429 never reached the app
     refute_predicate result, :duplicate?
     assert_equal 2, h.calls.size
@@ -279,7 +280,7 @@ class RetriesTest < Minitest::Test
   end
 
   def test_an_event_with_an_event_id_is_retried
-    h = harness([DOWN, { body: { "message" => "ok", "event_id" => "e1", "duplicate" => true } }])
+    h = harness([DOWN, { body: { "message" => "ok", "event_id" => "e1", "duplicate" => true } }], circuit_breaker: false)
     result = h.client.events.purchase(event_id: "e1", user_id: "u", item_id: "i")
     assert_equal 2, h.calls.size
     assert_predicate result, :duplicate?
@@ -289,13 +290,13 @@ class RetriesTest < Minitest::Test
   def test_track_many_is_retried_only_if_every_event_has_an_event_id
     batch = { "received" => 2, "accepted" => 2, "duplicates" => 0 }
 
-    a = harness([DOWN, { body: batch }])
+    a = harness([DOWN, { body: batch }], circuit_breaker: false)
     assert_raises(Likyly::ApiError) do
       a.client.events.track_many([{ type: "view", user_id: "u", item_id: "1" }, { type: "view", user_id: "u", item_id: "2", event_id: "e" }])
     end
     assert_equal 1, a.calls.size
 
-    b = harness([DOWN, { body: batch }])
+    b = harness([DOWN, { body: batch }], circuit_breaker: false)
     b.client.events.track_many([{ type: "view", user_id: "u", item_id: "1", event_id: "e1" }, { type: "view", user_id: "u", item_id: "2", event_id: "e2" }])
     assert_equal 2, b.calls.size
   end

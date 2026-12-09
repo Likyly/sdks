@@ -7,6 +7,7 @@ module Likyly
   #   ├── ValidationError          invalid request - caught by the SDK before sending, or a 422 from the API
   #   ├── NetworkError             no HTTP response (DNS, connection reset, ...)
   #   ├── TimeoutError             the request timed out
+  #   ├── CircuitOpenError         LIKYLY failed a moment ago: recommendations are not asked for during the pause
   #   └── ApiError                 the API answered with an error status
   #       ├── AuthenticationError  401 - missing / invalid / revoked API key
   #       ├── PermissionDeniedError 403 - e.g. a public key used for a secret-key operation, or a plan limit
@@ -49,6 +50,12 @@ module Likyly
 
   # The request timed out (the client's `timeout`).
   class TimeoutError < Error; end
+
+  # Raised by recommendation calls (placements.recommend, recommendations.*) while the circuit breaker is open:
+  # LIKYLY timed out, could not be reached, or answered 5xx or 429 a moment ago, so no request is sent until the
+  # pause is over (30 s, or the API's Retry-After between 1 and 300 s). Nothing was sent: show your own fallback
+  # (your platform's products, or nothing) at once. #retry_after says how many seconds are left in the pause.
+  class CircuitOpenError < Error; end
 
   # The API answered with an error status.
   class ApiError < Error; end

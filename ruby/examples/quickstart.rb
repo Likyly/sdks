@@ -119,7 +119,7 @@ session = likyly.recommendations.session(viewed_item_ids: %w[SKU-1 SKU-2], limit
 # region:config
 tuned = Likyly::Client.new(
   api_key: ENV.fetch("LIKYLY_SECRET_KEY"),
-  timeout: 5, # seconds per socket operation (default 10)
+  timeout: 5, # seconds per socket operation (default 2 for recommendations and events, 10 for the rest)
   max_retries: 3, # automatic retries on 429 / 502 / 503 / 504 / network errors (default 2, 0 disables)
   user_agent: "my-shop/1.4", # appended to the SDK's User-Agent
   base_url: ENV.fetch("LIKYLY_BASE_URL", Likyly::DEFAULT_BASE_URL) # docs:omit

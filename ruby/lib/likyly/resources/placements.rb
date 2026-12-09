@@ -8,6 +8,10 @@ module Likyly
   #
   # Works with the **public** key from a browser, or the secret key from your backend. Every method also accepts
   # +timeout:+ and +max_retries:+ to override the client's for that call.
+  #
+  # Resilience: #recommend waits 2 s at most (unless you set a timeout). While the client's circuit breaker is open
+  # (LIKYLY failed a moment ago) it raises Likyly::CircuitOpenError at once without sending anything - or returns
+  # the last good answer when the client has +last_good_fallback: true+.
   class Placements
     # @api private
     def initialize(http)
@@ -36,7 +40,8 @@ module Likyly
       body = Support.compact("context" => context_body(context), "limit" => limit)
       # Each call mints a fresh recommendation_id: repeating it on a dropped connection is harmless, so it is retried.
       response = @http.request("POST", "/placements/#{Support.encode(slug)}/recommend", body: body, idempotent: true,
-                                                                                         timeout: timeout, max_retries: max_retries)
+                                                                                         timeout: timeout, max_retries: max_retries,
+                                                                                         guard: :recommend)
       Wire.placement_recommendation(response.json)
     end
 

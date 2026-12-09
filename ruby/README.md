@@ -231,7 +231,7 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 ```ruby
 tuned = Likyly::Client.new(
   api_key: ENV.fetch("LIKYLY_SECRET_KEY"),
-  timeout: 5, # seconds per socket operation (default 10)
+  timeout: 5, # seconds per socket operation (default 2 for recommendations and events, 10 for the rest)
   max_retries: 3, # automatic retries on 429 / 502 / 503 / 504 / network errors (default 2, 0 disables)
   user_agent: "my-shop/1.4", # appended to the SDK's User-Agent
 )

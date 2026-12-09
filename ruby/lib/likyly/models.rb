@@ -24,14 +24,24 @@ module Likyly
   BatchResult = Struct.new(:received, :succeeded, :failed, :errors, keyword_init: true)
 
   # Answer to a recorded event. +duplicate+ is true if this +event_id+ was already recorded - nothing was written.
-  EventResult = Struct.new(:message, :event_id, :duplicate, keyword_init: true) do
+  # +skipped+ is true if the event was not sent because the circuit breaker is open (LIKYLY failed a moment ago).
+  EventResult = Struct.new(:message, :event_id, :duplicate, :skipped, keyword_init: true) do
     def duplicate?
       duplicate == true
+    end
+
+    def skipped?
+      skipped == true
     end
   end
 
   # Answer to events.track_many. +duplicates+ are events skipped because their +event_id+ was already recorded.
-  EventBatchResult = Struct.new(:received, :accepted, :duplicates, keyword_init: true)
+  # +skipped+ is true if the batch was not sent because the circuit breaker is open.
+  EventBatchResult = Struct.new(:received, :accepted, :duplicates, :skipped, keyword_init: true) do
+    def skipped?
+      skipped == true
+    end
+  end
 
   # A user whose history contributed to a recommendation (debug, secret key only).
   SimilarUser = Struct.new(:user_id, :shared_item_ids, keyword_init: true)
@@ -57,7 +67,12 @@ module Likyly
   PlacementRecommendation = Struct.new(:recommendation_id, :placement, :strategy_used, :items, keyword_init: true)
 
   # Answer to events.identify: how many past interactions of the session are now attributed to the user.
-  IdentifyResult = Struct.new(:linked_interactions, keyword_init: true)
+  # +skipped+ is true if the call was not sent because the circuit breaker is open.
+  IdentifyResult = Struct.new(:linked_interactions, :skipped, keyword_init: true) do
+    def skipped?
+      skipped == true
+    end
+  end
 
   # @api private
   module Wire
