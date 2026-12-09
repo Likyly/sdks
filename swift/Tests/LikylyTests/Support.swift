@@ -8,6 +8,8 @@ final class ScriptedTransport: LikylyTransport, @unchecked Sendable {
         var headers: [String: String] = [:]
         var body: Any? = nil
         var error: URLError? = nil
+        /// A slow LIKYLY: the answer comes after this many seconds (real time).
+        var delay: TimeInterval? = nil
     }
 
     private let lock = NSLock()
@@ -27,6 +29,7 @@ final class ScriptedTransport: LikylyTransport, @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let reply = next(request)
+        if let delay = reply.delay { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
         if let error = reply.error { throw error }
         var data = Data()
         if let body = reply.body, !(body is NSNull) {
@@ -50,10 +53,15 @@ final class Clock: @unchecked Sendable {
     func advance(_ seconds: TimeInterval) { lock.lock(); current += seconds; lock.unlock() }
 }
 
+/// Each client gets its own in-memory breaker state unless a store is passed (never the app's UserDefaults).
 func makeClient(_ transport: ScriptedTransport, apiKey: String = "pk_test", cache: RecommendCacheOptions? = nil,
-                catalog: String? = nil, sleeps: Sleeps = Sleeps(), clock: Clock = Clock()) throws -> Likyly {
+                catalog: String? = nil, sleeps: Sleeps = Sleeps(), clock: Clock = Clock(), recommendTimeout: TimeInterval = 2.5,
+                circuitBreaker: Bool = true, store: CircuitStore = InMemoryCircuitStore(),
+                lastGoodAnswer: Bool = false) throws -> Likyly {
     try Likyly(apiKey: apiKey,
-               options: LikylyOptions(baseURL: "https://api.example.test", catalog: catalog, cache: cache, transport: transport),
+               options: LikylyOptions(baseURL: "https://api.example.test", catalog: catalog, cache: cache, transport: transport,
+                                      recommendTimeout: recommendTimeout, circuitBreaker: circuitBreaker, circuitStore: store,
+                                      lastGoodAnswer: lastGoodAnswer),
                sleep: { sleeps.record($0) }, random: { 1 }, now: { clock.now })
 }
 

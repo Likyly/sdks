@@ -39,10 +39,16 @@ struct Call {
     /// false for an event without `eventId`, where a blind retry could record it twice.
     var idempotent: Bool
     var options: RequestOptions?
+    /// A recommendation or event call: its own time limit and the circuit breaker (docs/RESILIENCE.md).
+    var guarded: Guarded? = nil
 }
 
 struct Response {
     let data: Data
+    /// An event not sent: the circuit breaker is open.
+    var skipped = false
+    /// The last good answer, served because LIKYLY failed or the breaker is open.
+    var fallback = false
     func json() throws -> JSONValue {
         guard let any = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
             throw LikylyError.api(APIErrorDetails(statusCode: 200, message: "the API answered with a body that is not JSON", requestId: nil, retryAfter: nil, body: nil))
@@ -68,10 +74,19 @@ final class Core: @unchecked Sendable {
     let transport: LikylyTransport
     let sleep: @Sendable (TimeInterval) async throws -> Void
     let random: @Sendable () -> Double
+    let recommendTimeout: TimeInterval
+    let eventTimeout: TimeInterval
+    /// nil: the circuit breaker is off.
+    let breaker: CircuitBreaker?
+    /// nil: no last good answer as a fallback.
+    let lastGood: LastGoodAnswers?
+    let now: @Sendable () -> Date
 
     init(apiKey: String, baseURL: String, catalog: String?, timeout: TimeInterval, maxRetries: Int, userAgent: String,
          transport: LikylyTransport, sleep: @escaping @Sendable (TimeInterval) async throws -> Void,
-         random: @escaping @Sendable () -> Double) {
+         random: @escaping @Sendable () -> Double, recommendTimeout: TimeInterval = 2.5, eventTimeout: TimeInterval = 2,
+         circuitStore: (any CircuitStore)? = nil, pause: TimeInterval = 30, lastGoodAnswer: Bool = false,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.apiKey = apiKey
         var base = baseURL
         while base.hasSuffix("/") { base.removeLast() }
@@ -83,22 +98,56 @@ final class Core: @unchecked Sendable {
         self.transport = transport
         self.sleep = sleep
         self.random = random
+        self.recommendTimeout = recommendTimeout
+        self.eventTimeout = eventTimeout
+        self.breaker = circuitStore.map { CircuitBreaker(store: $0, baseURL: base, pause: pause, now: now) }
+        self.lastGood = lastGoodAnswer ? LastGoodAnswers() : nil
+        self.now = now
     }
 
     func request(_ call: Call) async throws -> Response {
-        let maxRetries = call.options?.maxRetries ?? self.maxRetries
-        let timeout = call.options?.timeout ?? self.timeout
         var payload: Data?
         if let body = call.body {
             guard JSONSerialization.isValidJSONObject(body) else { throw validation("request body is not valid JSON") }
             payload = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         }
         guard let url = URL(string: buildURL(call.path, call.query)) else { throw validation("invalid request URL") }
+        guard let kind = call.guarded else {
+            return try await send(call, url, payload, timeout: call.options?.timeout ?? timeout, deadline: false)
+        }
+        let limit = call.options?.timeout ?? (kind == .recommend ? recommendTimeout : eventTimeout)
+        guard let breaker else { return try await send(call, url, payload, timeout: limit, deadline: true) }
 
+        // The breaker is on: sent once (a retry would make the screen wait again), nothing sent while it is open.
+        let fallbackKey = kind == .recommend && lastGood != nil
+            ? "\(call.method) \(url.absoluteString) " + (payload.map { String(decoding: $0, as: UTF8.self) } ?? "") : nil
+        func lastGoodAnswer() -> Response? {
+            guard let fallbackKey, let data = lastGood?.get(fallbackKey, at: now()) else { return nil }
+            return Response(data: data, fallback: true)
+        }
+        let remaining = breaker.remaining()
+        if remaining > 0 {
+            if kind == .event { return Response(data: Data(), skipped: true) }
+            if let stale = lastGoodAnswer() { return stale }
+            throw LikylyError.paused(resumeIn: Int(remaining.rounded(.up)))
+        }
+        do {
+            let response = try await once(call.method, url, payload, limit, deadline: true)
+            if let fallbackKey { lastGood?.put(fallbackKey, response.data, at: now()) }
+            return response
+        } catch let error as LikylyError where error.isOutage {
+            breaker.open(after: error)
+            if let stale = lastGoodAnswer() { return stale }
+            throw error
+        }
+    }
+
+    private func send(_ call: Call, _ url: URL, _ payload: Data?, timeout: TimeInterval, deadline: Bool) async throws -> Response {
+        let maxRetries = call.options?.maxRetries ?? self.maxRetries
         var attempt = 0
         while true {
             do {
-                return try await once(call.method, url, payload, timeout)
+                return try await once(call.method, url, payload, timeout, deadline: deadline)
             } catch let error as LikylyError {
                 guard attempt < maxRetries, let delay = retryDelay(error, attempt: attempt, idempotent: call.idempotent) else { throw error }
                 try await sleep(delay)
@@ -136,7 +185,9 @@ final class Core: @unchecked Sendable {
         return url
     }
 
-    private func once(_ method: String, _ url: URL, _ payload: Data?, _ timeout: TimeInterval) async throws -> Response {
+    /// `deadline`: the time limit covers the whole call. `URLRequest.timeoutInterval` alone is an idle timeout: an
+    /// answer trickling in would keep the screen waiting.
+    private func once(_ method: String, _ url: URL, _ payload: Data?, _ timeout: TimeInterval, deadline: Bool = false) async throws -> Response {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = method
         request.setValue(apiKey, forHTTPHeaderField: "X-API-Key")
@@ -150,7 +201,11 @@ final class Core: @unchecked Sendable {
         let data: Data
         let response: HTTPURLResponse
         do {
-            (data, response) = try await transport.send(request)
+            if deadline {
+                (data, response) = try await sendWithin(timeout, request)
+            } else {
+                (data, response) = try await transport.send(request)
+            }
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as URLError {
@@ -177,6 +232,21 @@ final class Core: @unchecked Sendable {
         if requestId == nil || requestId == "", case .string(let id)? = body?["request_id"] { requestId = id }
         let retryAfter = Self.parseRetryAfter(response.value(forHTTPHeaderField: "Retry-After"))
         throw LikylyError.from(status: response.statusCode, body: body, requestId: requestId, retryAfter: retryAfter)
+    }
+
+    /// The transport's answer, or `URLError(.timedOut)` once `seconds` have passed (the request is then cancelled).
+    private func sendWithin(_ seconds: TimeInterval, _ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let transport = self.transport
+        return try await withThrowingTaskGroup(of: (Data, HTTPURLResponse).self) { group in
+            group.addTask { try await transport.send(request) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw URLError(.timedOut) }
+            return first
+        }
     }
 
     /// Delta-seconds or an HTTP date.

@@ -60,10 +60,15 @@ A complete SwiftUI screen (fetch, impressions on appear, clicks, fallback): [exa
 ```swift
 let likyly = try Likyly(apiKey: "pk_live_xxx", options: LikylyOptions(
     catalog: "films",                                    // if your account has several catalogs
-    timeout: 5,                                          // seconds, per attempt (default 10)
+    timeout: 5,                                          // seconds, per attempt (default 10), but recommendations and events
     maxRetries: 2,                                       // 429, 502, 503, 504, dropped connections
     userAgent: "my-shop-ios/4.2",
-    cache: RecommendCacheOptions(ttlSeconds: 3600, pauseSeconds: 30)  // or nil
+    cache: RecommendCacheOptions(ttlSeconds: 3600),      // or nil
+    recommendTimeout: 2.5,                               // a recommendation call's time limit (default 2.5 s)
+    eventTimeout: 2,                                     // an event call's time limit (default 2 s)
+    circuitBreaker: true,                                // see "When LIKYLY is slow or down" (default true)
+    circuitStore: UserDefaultsCircuitStore(),            // where the breaker's state lives (default UserDefaults.standard)
+    lastGoodAnswer: true                                 // the last good answer (up to 24 h old) instead of an error (default false)
 ))
 ```
 
@@ -75,10 +80,23 @@ cancellation (a cancelled `.task` throws `CancellationError`).
 - **Placement answers are cached** in memory for an hour per placement, context and limit (who the
   anonymous visitor is does not count), and keep their `recommendationId`, so attribution still works.
   `await likyly.clearRecommendationCache()` forgets them.
-- **When LIKYLY is down** (offline, timeout, 429, 5xx) placement calls throw `LikylyError.paused` at once
-  for 30 s: show your own fallback instead of a spinner.
-- **Retries**: reads are retried with exponential backoff and jitter; an event is only retried when it
-  carries an `eventId` (a 429 is always retried, nothing was recorded).
+- **When LIKYLY is slow or down**, a screen is never held by it. The recommendation calls (`placements.recommend`,
+  `recommendations.get`) and the event calls (`events`) follow LIKYLY's
+  [resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md):
+  - a **time limit** of 2.5 s for a recommendation and 2 s for an event, counted from the moment the call is sent
+    (`recommendTimeout`, `eventTimeout`, or `RequestOptions(timeout:)` for one call);
+  - a **circuit breaker**: the first timeout, network error, 5xx or 429 opens it for 30 s (a 429 or 503 with
+    `Retry-After` sets the pause instead, between 1 and 300 s). While it is open nothing is sent:
+    recommendation calls throw `LikylyError.paused` at once (show your own fallback instead of a spinner) and
+    events are skipped (their result has `skipped == true`). The first call after the pause is sent. Other 4xx
+    errors never open it; a 2xx (even `X-Likyly-Cache: DEGRADED`) is a success. These calls are sent once,
+    never retried. Its state is kept in `UserDefaults.standard`, so it holds for the whole app and across
+    launches; pass `circuitStore:` to keep it elsewhere;
+  - a **fallback**: with `lastGoodAnswer: true`, a failed or skipped recommendation call returns the last good
+    answer of the same call (same placement and context) when it is less than 24 hours old.
+- **Retries**: the other reads are retried with exponential backoff and jitter. With `circuitBreaker: false`,
+  recommendations are retried too, and an event is retried when it carries an `eventId` (a 429 is always
+  retried, nothing was recorded).
 - **Ids** are your own strings, sent as is (`gid://shopify/Product/9` is fine).
 
 ## Errors

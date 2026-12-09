@@ -25,8 +25,9 @@ public enum LikylyError: Error, Sendable, LocalizedError {
     case network(message: String)
     /// The request timed out (the client's timeout).
     case timeout(seconds: TimeInterval)
-    /// LIKYLY failed moments ago: placement calls are skipped for a short pause so your screen shows its
-    /// fallback at once. `resumeIn` is in seconds.
+    /// LIKYLY failed moments ago (a timeout, a network error, a 5xx or a 429): the circuit breaker is open, so a
+    /// recommendation call sent nothing and failed at once. Show your own fallback. `resumeIn` is the number of
+    /// seconds left in the pause; the first call after it is sent.
     case paused(resumeIn: Int)
     /// 401: missing, invalid or revoked API key.
     case authentication(APIErrorDetails)

@@ -4,8 +4,8 @@ import Foundation
 public struct RecommendCacheOptions: Sendable {
     /// How long an answer is reused, in seconds. Default 3600. 0 disables the cache.
     public var ttlSeconds: TimeInterval
-    /// After LIKYLY fails (offline, timeout, 429, 5xx), how long to skip calls, in seconds. Default 30.
-    /// 0 always calls.
+    /// After LIKYLY fails (offline, timeout, 429, 5xx), how long the circuit breaker skips calls, in seconds, when the
+    /// answer carries no `Retry-After`. Default 30. 0 turns the breaker off (prefer `LikylyOptions.circuitBreaker`).
     public var pauseSeconds: TimeInterval
     public init(ttlSeconds: TimeInterval = 3600, pauseSeconds: TimeInterval = 30) {
         self.ttlSeconds = ttlSeconds
@@ -13,21 +13,18 @@ public struct RecommendCacheOptions: Sendable {
     }
 }
 
-/// In-memory cache + circuit breaker for `placements.recommend`, so a screen does not call LIKYLY on every
-/// appearance and does not keep waiting on it when it is down. A reused answer keeps its
-/// `recommendationId`, so impressions and clicks stay attributed.
+/// In-memory cache for `placements.recommend`, so a screen does not call LIKYLY on every appearance. A reused
+/// answer keeps its `recommendationId`, so impressions and clicks stay attributed. (The circuit breaker, which
+/// stops calls while LIKYLY is down, is the client's: see `LikylyOptions.circuitBreaker`.)
 actor RecommendCache {
     static let maxEntries = 500
     private let ttl: TimeInterval
-    private let pause: TimeInterval
     private let now: @Sendable () -> Date
     private var entries: [String: (expires: Date, value: PlacementRecommendation)] = [:]
     private var order: [String] = []
-    private var pausedUntil = Date.distantPast
 
     init(_ options: RecommendCacheOptions, now: @escaping @Sendable () -> Date) {
         ttl = max(0, options.ttlSeconds)
-        pause = max(0, options.pauseSeconds)
         self.now = now
     }
 
@@ -52,15 +49,6 @@ actor RecommendCache {
         entries.removeAll()
         order.removeAll()
     }
-
-    /// Seconds left in the pause; 0 when not paused.
-    func pauseRemaining() -> Int {
-        let left = pausedUntil.timeIntervalSince(now())
-        return left > 0 ? Int(left.rounded(.up)) : 0
-    }
-
-    func recordFailure() { if pause > 0 { pausedUntil = now().addingTimeInterval(pause) } }
-    func recordSuccess() { pausedUntil = .distantPast }
 }
 
 /// `likyly.placements`: the recommended way to ask for recommendations. A placement ("what to recommend,
@@ -78,7 +66,9 @@ public final class Placements: Sendable {
     /// `sessionId`, ...): the placement's own configuration decides the strategy, fallback and filters.
     /// Send `recommendationId` back on the events that follow to attribute them.
     ///
-    /// Throws `LikylyError.paused` at once for a short while after LIKYLY failed: show your fallback.
+    /// Time limit 2.5 s, no retry. For a short while after LIKYLY failed (the circuit breaker is open) it sends
+    /// nothing and throws `LikylyError.paused` at once - or returns the last good answer, with
+    /// `LikylyOptions.lastGoodAnswer` - so the screen shows its own fallback.
     public func recommend(_ placement: String, context: PlacementContext? = nil, limit: Int? = nil,
                           options: RequestOptions? = nil) async throws -> PlacementRecommendation {
         let slug = try requireId(placement, "placement")
@@ -88,26 +78,17 @@ public final class Placements: Sendable {
         if let limit { body["limit"] = limit }
 
         let key = Self.cacheKey(slug, body)
-        if let cache {
-            if let hit = await cache.get(key) { return hit }
-            let left = await cache.pauseRemaining()
-            if left > 0 { throw LikylyError.paused(resumeIn: left) }
-        }
-        do {
-            // A read in effect: each call mints a fresh recommendation id, so repeating it is harmless.
-            let w = try await core.request(Call(method: "POST", path: "/placements/\(encodeSegment(slug))/recommend",
-                                                body: body, idempotent: true, options: options)).json()
-            let result = PlacementRecommendation(recommendationId: w["recommendation_id"]?.string ?? "",
-                                                 placement: w["placement"]?.string ?? slug,
-                                                 strategyUsed: w["strategy_used"]?.string ?? "",
-                                                 items: items(w))
-            await cache?.recordSuccess()
-            await cache?.set(key, result)
-            return result
-        } catch let error as LikylyError {
-            if error.isOutage { await cache?.recordFailure() }
-            throw error
-        }
+        if let hit = await cache?.get(key) { return hit }
+        // A read in effect: each call mints a fresh recommendation id, so repeating it is harmless.
+        let response = try await core.request(Call(method: "POST", path: "/placements/\(encodeSegment(slug))/recommend",
+                                                   body: body, idempotent: true, options: options, guarded: .recommend))
+        let w = try response.json()
+        let result = PlacementRecommendation(recommendationId: w["recommendation_id"]?.string ?? "",
+                                             placement: w["placement"]?.string ?? slug,
+                                             strategyUsed: w["strategy_used"]?.string ?? "",
+                                             items: items(w))
+        if !response.fallback { await cache?.set(key, result) }
+        return result
     }
 
     static func contextBody(_ c: PlacementContext) -> [String: Any] {

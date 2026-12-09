@@ -8,17 +8,24 @@ public final class Events: Sendable {
 
     /// Records one event of any type: "view", "click", ... or your own ("favorite", "share", ...).
     ///
-    /// Retries: a failed call is only retried automatically when it carries an `eventId` (then a replay is
-    /// harmless); without one, an ambiguous failure is thrown rather than risking a duplicate.
+    /// Time limit 2 s. For a short while after LIKYLY failed (the circuit breaker is open), events are skipped:
+    /// nothing is sent and the result says `skipped`. A failed event is not retried; with
+    /// `LikylyOptions.circuitBreaker` off, it is retried when it carries an `eventId` (then a replay is harmless).
     @discardableResult
     public func track(_ type: String, _ event: EventInput, options: RequestOptions? = nil) async throws -> EventResult {
         let t = try requireEventType(type)
         let body = try Self.body(event)
-        let w = try await core.request(Call(method: "POST", path: "/events/" + encodeSegment(t), body: body,
-                                            idempotent: event.eventId != nil, options: options)).json()
+        let response = try await core.request(Call(method: "POST", path: "/events/" + encodeSegment(t), body: body,
+                                                   idempotent: event.eventId != nil, options: options, guarded: .event))
+        if response.skipped {
+            return EventResult(message: Self.skippedMessage, eventId: event.eventId, duplicate: false, skipped: true)
+        }
+        let w = try response.json()
         return EventResult(message: w["message"]?.string ?? "", eventId: w["event_id"]?.string,
                            duplicate: w["duplicate"]?.boolValue ?? false)
     }
+
+    static let skippedMessage = "skipped: LIKYLY is paused after a failure"
 
     /// Records up to 1000 events in one call, each with its own type. Validation is all-or-nothing.
     @discardableResult
@@ -31,8 +38,10 @@ public final class Events: Sendable {
             entries.append(body)
         }
         let allKeyed = events.allSatisfy { $0.event.eventId != nil }
-        let w = try await core.request(Call(method: "POST", path: "/events/batch", body: ["events": entries],
-                                            idempotent: allKeyed, options: options)).json()
+        let response = try await core.request(Call(method: "POST", path: "/events/batch", body: ["events": entries],
+                                                   idempotent: allKeyed, options: options, guarded: .event))
+        if response.skipped { return EventBatchResult(received: 0, accepted: 0, duplicates: 0, skipped: true) }
+        let w = try response.json()
         return EventBatchResult(received: w["received"]?.int ?? 0, accepted: w["accepted"]?.int ?? 0,
                                 duplicates: w["duplicates"]?.int ?? 0)
     }
@@ -42,7 +51,10 @@ public final class Events: Sendable {
     @discardableResult
     public func identify(userId: String, sessionId: String, options: RequestOptions? = nil) async throws -> IdentifyResult {
         let body: [String: Any] = ["user_id": try requireId(userId, "userId"), "session_id": try requireId(sessionId, "sessionId")]
-        let w = try await core.request(Call(method: "POST", path: "/events/identify", body: body, idempotent: true, options: options)).json()
+        let response = try await core.request(Call(method: "POST", path: "/events/identify", body: body, idempotent: true,
+                                                   options: options, guarded: .event))
+        if response.skipped { return IdentifyResult(linkedInteractions: 0, skipped: true) }
+        let w = try response.json()
         return IdentifyResult(linkedInteractions: w["linked_interactions"]?.int ?? 0)
     }
 

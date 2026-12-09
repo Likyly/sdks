@@ -51,6 +51,8 @@ public struct EventResult: Sendable, Equatable {
     public let eventId: String?
     /// True when an event with the same `eventId` was already recorded (and this one was ignored).
     public let duplicate: Bool
+    /// True when nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).
+    public internal(set) var skipped: Bool = false
 }
 
 public struct EventBatchResult: Sendable, Equatable {
@@ -58,11 +60,15 @@ public struct EventBatchResult: Sendable, Equatable {
     public let accepted: Int
     /// Events skipped because their `eventId` was already recorded.
     public let duplicates: Int
+    /// True when nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).
+    public internal(set) var skipped: Bool = false
 }
 
 public struct IdentifyResult: Sendable, Equatable {
     /// How many past interactions of the session now count for the user.
     public let linkedInteractions: Int
+    /// True when nothing was sent: LIKYLY is paused after a failure (the circuit breaker is open).
+    public internal(set) var skipped: Bool = false
 }
 
 // MARK: - Placements

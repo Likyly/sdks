@@ -8,7 +8,8 @@ public final class Recommendations: Sendable {
     init(core: Core) { self.core = core }
 
     /// Recommendations for a user, an anonymous session, an item being viewed, viewed items - or nothing at
-    /// all (then you get what is popular). `strategy` in the answer says what was used.
+    /// all (then you get what is popular). `strategy` in the answer says what was used. Time limit and circuit
+    /// breaker as `placements.recommend`.
     public func get(userId: String? = nil, sessionId: String? = nil, itemId: String? = nil,
                     viewedItemIds: [String]? = nil, placement: String? = nil, limit: Int? = nil, debug: Bool = false,
                     options: RequestOptions? = nil) async throws -> Recommendation {
@@ -24,7 +25,7 @@ public final class Recommendations: Sendable {
         if let placement, !placement.isEmpty { body["placement"] = placement }
         if let limit { body["count"] = limit }
         if debug { body["debug"] = true }
-        return try await send(Call(method: "POST", path: "/getRec", body: body, idempotent: true, options: options))
+        return try await send(Call(method: "POST", path: "/getRec", body: body, idempotent: true, options: options, guarded: .recommend))
     }
 
     /// The most popular items - the fallback for a visitor with no history at all.
