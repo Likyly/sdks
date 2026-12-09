@@ -103,6 +103,10 @@ const { client, session } = useLikyly();
 await session.identify(client, user.id);
 ```
 
+## When LIKYLY is slow or down
+
+The page never waits on LIKYLY. `@likyly/sdk` (1.4 and later) gives a recommendation 2.5 s and an event 2 s; after a timeout, a network error, a 5xx or a 429 it stops calling LIKYLY for 30 seconds in every tab of the site. Meanwhile a block shows its last good answer (up to 24 hours old), or else `emptyFallback` (nothing by default), and impressions and clicks are skipped without an error.
+
 ## Links
 
 - [`@likyly/sdk`](https://www.npmjs.com/package/@likyly/sdk): the JavaScript client this package is built on

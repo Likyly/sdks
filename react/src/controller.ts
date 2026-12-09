@@ -104,6 +104,8 @@ export class RecommendationsController {
     const userId = this.lastContext?.userId;
     const sessionId = this.lastContext?.sessionId ?? this.lastContext?.anonymousId;
     if (!userId && !sessionId) return; // an event needs a user or a session - see @likyly/sdk's EventInput
-    void this.likyly.events[method]({ itemId, recommendationId, placement: this.lastPlacement, userId, sessionId });
+    // Fire and forget: never awaited by the page, and a failed or skipped event (LIKYLY down, or
+    // the SDK's circuit breaker open: PausedError) must not surface as an unhandled rejection.
+    this.likyly.events[method]({ itemId, recommendationId, placement: this.lastPlacement, userId, sessionId }).catch(() => undefined);
   }
 }
