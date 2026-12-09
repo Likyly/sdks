@@ -194,6 +194,7 @@ Errors are typed (every one is a `LikylyError`). Catch the specific ones you car
 | `ApiError` | Any other error status from the API (the four rows above are its subtypes) |
 | `NetworkError` | No HTTP response: DNS, connection reset, TLS |
 | `RequestTimeoutError` | The request timed out |
+| `CircuitOpenError` | LIKYLY failed moments ago, so nothing was sent (see "When LIKYLY is slow or down") |
 
 Errors that come from the API carry `.status_code`, `.request_id`, `.retry_after` (seconds), `.body`. Quote the request id when you contact support.
 
@@ -214,6 +215,16 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 - **502, 503, 504, dropped connections and timeouts**: retried only when replaying the call is harmless: reads, upserts, deletes, events that carry an `event_id`, and batches where every event has one.
 - An event **without** an `event_id` is never retried after an ambiguous failure, so a flaky network can never record a purchase twice. Set `event_id` on events you care about and they become safe to retry.
 - Other 4xx errors are never retried.
+- **Recommendations and events are not retried** while the circuit breaker is on: a page does not wait on a second attempt. Turn the circuit breaker off to get them back.
+
+## When LIKYLY is slow or down
+
+LIKYLY never blocks your store ([resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md)). This covers recommendations and events; every other call keeps the timeout and retries above.
+
+- **Time limit**: recommendations and events get 2 s, or the `timeout` you set, counted from the moment the call is sent.
+- **Circuit breaker**: after a timeout, a network error, a 5xx or a 429, recommendations and events are not sent for 30 seconds, or for the `Retry-After` of a 429 or 503 (between 1 s and 300 s). Recommendations then raise `CircuitOpenError` at once (`retry_after` = seconds left); events send nothing and return a result with `skipped` set to `True`. Other 4xx errors (a setup problem) never pause it; any 2xx, including an `X-Likyly-Cache: DEGRADED` answer, closes it. `circuit_breaker=False` turns it off and brings the retries back.
+- **Fallback**: off by default. With `last_good_fallback=True`, a recommendation that fails or is paused returns the last good answer of the same call (same placement and context), up to 24 hours old; never after an ordinary 4xx. Otherwise, show your own products, or nothing.
+- **Shared state**: in memory per client (at most 1,000 entries, thread-safe). Pass a `circuit_store` (a `CircuitStore`: `get`, and `set` with a TTL) over Redis or your cache to share it between processes. A failing store never fails a call.
 
 ## Configuration
 
@@ -222,10 +233,13 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 | API key | `api_key` | required |
 | Base URL | `base_url` | `https://api.likyly.com` |
 | Catalog | `catalog` | your only catalog |
-| Timeout | `timeout` (seconds) | 10 |
+| Timeout | `timeout` (seconds) | 10 (2 for recommendations and events, unless set) |
 | Retries | `max_retries` | 2 |
 | User-Agent suffix | `user_agent` | none |
 | Custom HTTP | `http_client` (an `httpx.Client` / `httpx.AsyncClient`) | a new client |
+| Circuit breaker | `circuit_breaker` | `True` |
+| Shared state | `circuit_store` (a `CircuitStore`) | in memory, per client |
+| Last good answer | `last_good_fallback` | `False` |
 
 ```python
 tuned = Likyly(

@@ -136,6 +136,10 @@ function render(sdk, snippets) {
   return template
     .replace(/\{\{snippet:(\w+)\}\}/g, (_, k) => snippets[k])
     .replace(/\{\{err:(\w+)\}\}/g, (_, k) => sdk.errors[k])
+    .replace(/\{\{res:(\w+)\}\}/g, (_, k) => {
+      if (!(k in (sdk.resilience ?? {}))) throw new Error(`${sdk.id}: missing resilience.${k} in sdks.json`);
+      return sdk.resilience[k];
+    })
     .replace(/\{\{(\w+)\}\}/g, (_, k) => {
       if (!(k in fill)) throw new Error(`unknown placeholder {{${k}}}`);
       return fill[k];

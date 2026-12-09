@@ -196,7 +196,7 @@ Errors are typed (every one is a `LikylyException`). Catch the specific ones you
 | `ApiException` | Any other error status from the API (the four rows above are its subtypes) |
 | `NetworkException` | No HTTP response: DNS, connection reset, TLS |
 | `TimeoutException` | The request timed out |
-| `PausedException` | LIKYLY failed moments ago: the recommendation or event was not sent (see "When LIKYLY is slow or down") |
+| `PausedException` | LIKYLY failed moments ago, so nothing was sent (see "When LIKYLY is slow or down") |
 
 Errors that come from the API carry `$statusCode`, `$requestId`, `$retryAfter` (seconds), `$body`. Quote the request id when you contact support.
 
@@ -218,24 +218,16 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 - **502, 503, 504, dropped connections and timeouts**: retried only when replaying the call is harmless: reads, upserts, deletes, events that carry an `event_id`, and batches where every event has one.
 - An event **without** an `event_id` is never retried after an ambiguous failure, so a flaky network can never record a purchase twice. Set `event_id` on events you care about and they become safe to retry.
 - Other 4xx errors are never retried.
-- **Recommendations and events are never retried** unless the call asks for it (`['maxRetries' => 2]` as its `$options`): a page does not wait on a second attempt. See below.
+- **Recommendations and events are not retried** while the circuit breaker is on: a page does not wait on a second attempt. Pass `['maxRetries' => 2]` as a call's `$options` to retry it anyway.
 
 ## When LIKYLY is slow or down
 
-LIKYLY never blocks your store ([resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md)):
+LIKYLY never blocks your store ([resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md)). This covers recommendations and events; every other call keeps the timeout and retries above.
 
 - **Time limit**: recommendations and events get 2 s (`recommendTimeout`, `eventTimeout`; a `timeout` you set applies to them too), counted from the moment the call is sent.
-- **Circuit breaker**: after a timeout, a network error, a 5xx or a 429, recommendations and events are not sent for 30 seconds (`pauseSeconds`, or the `Retry-After` of a 429 or 503, between 1 s and 300 s) and throw `PausedException` at once. Other 4xx errors (a setup problem) never pause it; any 2xx, including an `X-Likyly-Cache: DEGRADED` answer, closes it. `pauseSeconds: 0` turns it off.
+- **Circuit breaker**: after a timeout, a network error, a 5xx or a 429, recommendations and events are not sent for 30 seconds, or for the `Retry-After` of a 429 or 503 (between 1 s and 300 s). Recommendations and events then throw `PausedException` at once. Other 4xx errors (a setup problem) never pause it; any 2xx, including an `X-Likyly-Cache: DEGRADED` answer, closes it. `pauseSeconds: 0` turns it off.
 - **Fallback**: when LIKYLY fails or is paused, `placements()->recommend()` returns the last good answer for the same placement and context, up to 24 hours old (`staleSeconds`), with `$stale` true. With none, it throws: show your own products, or nothing.
-- **Shared state**: by default the breaker and the last good answers live in memory, for the life of the client (one request under PHP-FPM). Give the client a shared `store` so that one failure protects every worker and the fallback outlives the request: `Likyly\Resilience\Psr16Store` wraps any PSR-16 cache, or implement `Likyly\Resilience\Store` (`get($key)`, `set($key, $value, $ttl)`). The breaker's key is `likyly_circuit_until`, the same as LIKYLY's CMS modules. Each good answer is written to the store, so prefer a fast cache (APCu, Redis, Memcached).
-
-```php
-use Likyly\Resilience\Psr16Store;
-
-$likyly = new LikylyClient(apiKey: getenv('LIKYLY_PUBLIC_KEY'), store: new Psr16Store($psr16Cache));
-```
-
-The Laravel package does this for you with Laravel's cache.
+- **Shared state**: by default the breaker and the last good answers live in memory, for the life of the client (one request under PHP-FPM). Give the client a shared `store` so that one failure protects every worker and the fallback outlives the request: `Likyly\Resilience\Psr16Store` wraps any PSR-16 cache (`new LikylyClient(apiKey: ..., store: new Psr16Store($cache))`), or implement `Likyly\Resilience\Store` (`get($key)`, `set($key, $value, $ttl)`). The breaker's key is `likyly_circuit_until`, the same as LIKYLY's CMS modules. Each good answer is written to the store, so prefer a fast cache (APCu, Redis, Memcached). The Laravel package does this for you with Laravel's cache.
 
 ## Configuration
 

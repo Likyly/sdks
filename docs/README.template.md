@@ -135,6 +135,7 @@ Errors are typed (every one is a `{{err:base}}`). Catch the specific ones you ca
 | `{{err:api}}` | Any other error status from the API (the four rows above are its subtypes) |
 | `{{err:network}}` | No HTTP response: DNS, connection reset, TLS |
 | `{{err:timeout}}` | The request timed out |
+| `{{err:paused}}` | LIKYLY failed moments ago, so nothing was sent (see "When LIKYLY is slow or down") |
 
 Errors that come from the API carry {{errFields}}. Quote the request id when you contact support.
 
@@ -150,6 +151,16 @@ The SDK retries transient failures for you (2 retries by default, exponential ba
 - **502, 503, 504, dropped connections and timeouts**: retried only when replaying the call is harmless: reads, upserts, deletes, events that carry an `event_id`, and batches where every event has one.
 - An event **without** an `event_id` is never retried after an ambiguous failure, so a flaky network can never record a purchase twice. Set `event_id` on events you care about and they become safe to retry.
 - Other 4xx errors are never retried.
+- **Recommendations and events are not retried** while the circuit breaker is on: a page does not wait on a second attempt. {{res:retries}}
+
+## When LIKYLY is slow or down
+
+LIKYLY never blocks your store ([resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md)). This covers recommendations and events; every other call keeps the timeout and retries above.
+
+- **Time limit**: {{res:limits}}, counted from the moment the call is sent.
+- **Circuit breaker**: after a timeout, a network error, a 5xx or a 429, recommendations and events are not sent for 30 seconds, or for the `Retry-After` of a 429 or 503 (between 1 s and 300 s). {{res:open}} Other 4xx errors (a setup problem) never pause it; any 2xx, including an `X-Likyly-Cache: DEGRADED` answer, closes it. {{res:off}}
+- **Fallback**: {{res:fallback}}
+- **Shared state**: {{res:state}}
 
 ## Configuration
 
