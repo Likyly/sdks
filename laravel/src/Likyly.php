@@ -5,12 +5,16 @@ namespace Likyly\Laravel;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
+use Likyly\Exception\PausedException;
 use Likyly\LikylyClient;
+use Likyly\Resilience\Psr16Store;
+use Likyly\Resilience\Store;
 
 /**
  * Everything the package does with LIKYLY, behind the Likyly facade. Recommendations and events use
  * the public key; the catalog (items) uses the secret key. A LIKYLY error never breaks a page: it is
- * logged and the block is left out.
+ * logged and the block shows its last good answer (up to 24 hours old) or is left out. After a
+ * failure, LIKYLY is not called for 30 seconds by any worker (the state is in Laravel's cache).
  */
 class Likyly
 {
@@ -67,6 +71,8 @@ class Likyly
                 'userId' => $userId,
                 ...$context,
             ], fn ($v) => $v !== null && $v !== []), limit: $limit);
+        } catch (PausedException) {
+            return null; // LIKYLY failed moments ago and there is no last good answer: the block is left out
         } catch (\Throwable $e) {
             Log::warning("LIKYLY: placement {$placement} unavailable: {$e->getMessage()}");
 
@@ -180,17 +186,49 @@ class Likyly
         if (! $key) {
             throw new \RuntimeException("LIKYLY: {$envName} is not set (php artisan likyly:install).");
         }
+        $options = $this->resilience();
         if ($this->makeClient) {
-            return ($this->makeClient)($key);
+            return ($this->makeClient)($key, $options);
         }
 
-        return new LikylyClient(apiKey: $key, baseUrl: $this->config['base_url'] ?: null, catalog: $this->config['catalog'] ?: null, timeout: (float) ($this->config['timeout'] ?? 3.0), userAgent: 'likyly-laravel');
+        return new LikylyClient(...[
+            'apiKey' => $key,
+            'baseUrl' => ($this->config['base_url'] ?? null) ?: null,
+            'catalog' => ($this->config['catalog'] ?? null) ?: null,
+            'userAgent' => 'likyly-laravel',
+            ...$options,
+        ]);
+    }
+
+    /**
+     * LIKYLY's resilience contract (docs/RESILIENCE.md in the SDK repository): the time limit of
+     * recommendations and events (the catalog keeps the SDK's longer one), and Laravel's cache as the
+     * store of the circuit breaker and of the last good answers, so every worker shares them.
+     *
+     * @return array{recommendTimeout: float, eventTimeout: float, store?: Store}
+     */
+    private function resilience(): array
+    {
+        $timeout = (float) ($this->config['timeout'] ?? 2.0);
+        $options = ['recommendTimeout' => $timeout, 'eventTimeout' => $timeout];
+        $cacheStore = $this->config['cache_store'] ?? null;
+        if ($cacheStore !== false) {
+            try {
+                $options['store'] = new Psr16Store(app('cache')->store($cacheStore ?: null));
+            } catch (\Throwable $e) {
+                Log::warning("LIKYLY: cache store unavailable, the circuit breaker is kept per request: {$e->getMessage()}");
+            }
+        }
+
+        return $options;
     }
 
     private function safely(\Closure $call): void
     {
         try {
             $call();
+        } catch (PausedException) {
+            // LIKYLY failed moments ago: the event is skipped on purpose (logged once, when it failed).
         } catch (\Throwable $e) {
             Log::warning("LIKYLY: event not sent: {$e->getMessage()}");
         }

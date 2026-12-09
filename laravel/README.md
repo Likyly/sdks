@@ -39,7 +39,11 @@ through the LIKYLY MCP server or in the console: strategy, fallback, filters, ho
 The component asks LIKYLY for the items, renders them **from your own models** (name, picture, link),
 records the impressions, and sends clicks through `/likyly/click` before redirecting to the product.
 An item that is no longer in your database is never shown. When LIKYLY has nothing or does not answer
-within `likyly.timeout`, the block renders nothing and the page is unaffected.
+within `likyly.timeout` (2 s), the block shows its last good answer (up to 24 hours old) or renders
+nothing, and the page is unaffected. After a timeout, a network error, a 5xx or a 429, LIKYLY is not
+called for 30 seconds (or its `Retry-After`) by any of your workers: the pause and the last good answers
+live in Laravel's cache (`likyly.cache_store`, your default store unless you name another). The
+[resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md) has the details.
 
 Restyle it: `php artisan vendor:publish --tag=likyly-views`. Every item carries
 `data-likyly-item-id`, the list `data-likyly-placement`.
@@ -110,7 +114,9 @@ $recs = Likyly::recommend('cart-cross-sell', context: ['cartItemIds' => $cart->i
 ## Configuration
 
 `config/likyly.php`: `key`, `secret`, `catalog` (when your account has several catalogs), `base_url`,
-`models`, `queue`, `timeout` (default 3 s), `cookie`, `click_path`.
+`models`, `queue`, `timeout` (recommendations and events, default 2 s), `cache_store` (where every
+worker shares the circuit breaker and the last good answers: your default cache store, `false` for
+none), `cookie`, `click_path`.
 
 ## License
 

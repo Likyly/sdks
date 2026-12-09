@@ -24,6 +24,8 @@ abstract class TestCase extends Orchestra
 
     protected MockHandler $api;
 
+    protected Client $http;
+
     protected function getPackageProviders($app): array
     {
         return [LikylyServiceProvider::class];
@@ -32,6 +34,7 @@ abstract class TestCase extends Orchestra
     protected function defineEnvironment($app): void
     {
         $app['config']->set('database.default', 'testing');
+        $app['config']->set('cache.default', 'array');
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
         $app['config']->set('likyly.key', 'pk_test');
         $app['config']->set('likyly.secret', 'sk_test');
@@ -45,8 +48,8 @@ abstract class TestCase extends Orchestra
         $this->requests = [];
         $stack = HandlerStack::create($this->api);
         $stack->push(Middleware::history($this->requests));
-        $http = new Client(['handler' => $stack]);
-        $this->app->singleton(Likyly::class, fn ($app) => new Likyly($app['config']->get('likyly'), fn (string $key) => new LikylyClient(apiKey: $key, httpClient: $http, maxRetries: 0)));
+        $this->http = new Client(['handler' => $stack]);
+        $this->app->singleton(Likyly::class, fn ($app) => $this->likyly());
 
         Schema::create('shoes', function (Blueprint $t) {
             $t->string('id')->primary();
@@ -63,9 +66,15 @@ abstract class TestCase extends Orchestra
         $this->app['view']->addNamespace('likyly-test', __DIR__.'/views');
     }
 
-    protected function reply(int $status, array $body): void
+    /** A Likyly as the package builds it (time limits, Laravel's cache as the store), on the fake API. */
+    protected function likyly(): Likyly
     {
-        $this->api->append(new Response($status, ['Content-Type' => 'application/json'], json_encode($body)));
+        return new Likyly($this->app['config']->get('likyly'), fn (string $key, array $options = []) => new LikylyClient(...['apiKey' => $key, 'httpClient' => $this->http, 'maxRetries' => 0, ...$options]));
+    }
+
+    protected function reply(int $status, array $body, array $headers = []): void
+    {
+        $this->api->append(new Response($status, $headers + ['Content-Type' => 'application/json'], json_encode($body)));
     }
 
     /** @return array<int, array{method: string, path: string, query: string, body: mixed}> */

@@ -23,8 +23,13 @@ return [
     // Send catalog changes through your queue instead of during the request (true when you run a worker).
     'queue' => env('LIKYLY_QUEUE', false),
 
-    // How long LIKYLY may take before a block is left out of the page (seconds).
-    'timeout' => 3.0,
+    // How long a recommendation or an event may take before LIKYLY is left out of the page (seconds).
+    // After a timeout or an outage, LIKYLY is not called for 30 seconds and blocks show their last good answer.
+    'timeout' => 2.0,
+
+    // The cache store (config/cache.php) that every worker shares for that pause and those last answers:
+    // null is your default store, false keeps them per request.
+    'cache_store' => env('LIKYLY_CACHE_STORE'),
 
     // The first-party cookie that keeps an anonymous visitor's id (one year).
     'cookie' => 'likyly_sid',
