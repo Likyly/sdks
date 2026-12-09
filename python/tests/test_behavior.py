@@ -113,7 +113,10 @@ class TestErrors:
 
 class TestRetries:
     def test_429_is_retried_for_every_request_honoring_retry_after(self):
-        client, script, sleeps = make_client([{"status": 429, "headers": {"retry-after": "3"}, "body": {"detail": "slow"}}, {"body": EVT}])
+        # circuit_breaker=False: with the breaker on, event calls are never retried (see test_resilience.py)
+        client, script, sleeps = make_client(
+            [{"status": 429, "headers": {"retry-after": "3"}, "body": {"detail": "slow"}}, {"body": EVT}], circuit_breaker=False,
+        )
         assert client.events.view(user_id="u", item_id="i").duplicate is False  # no event_id: still safe - 429 never reached the app
         assert len(script.calls) == 2 and sleeps == [3.0]
 
@@ -143,7 +146,9 @@ class TestRetries:
         assert len(script.calls) == 1
 
     def test_an_event_with_event_id_is_retried_the_replay_is_harmless(self):
-        client, script, _ = make_client([{"status": 503, "body": {"detail": "x"}}, {"body": {**EVT, "event_id": "e1", "duplicate": True}}])
+        client, script, _ = make_client(
+            [{"status": 503, "body": {"detail": "x"}}, {"body": {**EVT, "event_id": "e1", "duplicate": True}}], circuit_breaker=False,
+        )
         assert client.events.purchase(event_id="e1", user_id="u", item_id="i").duplicate is True
         assert len(script.calls) == 2
 
@@ -153,7 +158,7 @@ class TestRetries:
         with pytest.raises(likyly.ApiError):
             client.events.track_many([{"type": "view", "user_id": "u", "item_id": "1"}, {"type": "view", "user_id": "u", "item_id": "2", "event_id": "e"}])
         assert len(script.calls) == 1
-        client, script, _ = make_client([{"status": 503, "body": {"detail": "x"}}, {"body": batch}])
+        client, script, _ = make_client([{"status": 503, "body": {"detail": "x"}}, {"body": batch}], circuit_breaker=False)
         client.events.track_many([{"type": "view", "user_id": "u", "item_id": "1", "event_id": "a"}, {"type": "view", "user_id": "u", "item_id": "2", "event_id": "b"}])
         assert len(script.calls) == 2
 

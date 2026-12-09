@@ -6,6 +6,7 @@
     ├─ NetworkError              no HTTP response (DNS, connection reset, ...)
     ├─ RequestTimeoutError       the request timed out
     ├─ ValidationError           invalid request - caught by the SDK before sending, or 422 from the API
+    ├─ CircuitOpenError          nothing sent: LIKYLY is paused after a failure - show your own fallback
     └─ ApiError                  the API answered with an error status
        ├─ AuthenticationError    401 - missing / invalid / revoked API key
        ├─ PermissionDeniedError  403 - e.g. a public key used for a secret-key operation, or a plan limit
@@ -55,6 +56,12 @@ class RequestTimeoutError(LikylyError):
 
 class ValidationError(LikylyError):
     pass
+
+
+class CircuitOpenError(LikylyError):
+    """Raised at once, without any request, by a recommendation call while the circuit breaker is open: an earlier
+    call timed out, could not reach LIKYLY, or got a 5xx or a 429. Show your own fallback (your platform's products, or
+    nothing). ``retry_after`` is the number of seconds left in the pause; the first call after it is sent again."""
 
 
 class ApiError(LikylyError):

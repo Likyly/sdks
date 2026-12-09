@@ -29,6 +29,8 @@ from .models import (
 )
 
 DEFAULT_LIMIT = 10
+#: The message of an event result skipped while the circuit breaker is open.
+SKIPPED_MESSAGE = "LIKYLY is paused after a failure: event not sent"
 _EVENT_TYPE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
@@ -51,6 +53,10 @@ class Spec(Generic[T]):
     body: Optional[Dict[str, Any]] = None
     #: Safe to send again if the outcome is unknown? False for events without an event_id.
     idempotent: bool = True
+    #: A call made while a page is built (docs/RESILIENCE.md): "recommend" or "event". None for every other call.
+    guard: Optional[str] = None
+    #: For event calls: the result returned, without any request, while the circuit breaker is open.
+    skipped: Optional[Callable[[], T]] = None
 
 
 @dataclass
@@ -229,7 +235,10 @@ def events_track(type_: str, **event: Any) -> "Spec[EventResult]":
         event.get("item_id"), event.get("user_id"), event.get("session_id"), event.get("recommendation_id"), event.get("placement"),
         event.get("quantity"), event.get("occurred_at"), event.get("properties"), event.get("event_id"),
     )
-    return Spec("POST", f"/events/{encode_segment(_event_type(type_))}", _event_result, body=body, idempotent=event.get("event_id") is not None)
+    return Spec(
+        "POST", f"/events/{encode_segment(_event_type(type_))}", _event_result, body=body, idempotent=event.get("event_id") is not None,
+        guard="event", skipped=lambda: EventResult(message=SKIPPED_MESSAGE, event_id=event.get("event_id"), skipped=True),
+    )
 
 
 def events_track_many(events: List[Mapping[str, Any]]) -> "Spec[EventBatchResult]":
@@ -245,12 +254,16 @@ def events_track_many(events: List[Mapping[str, Any]]) -> "Spec[EventBatchResult
     return Spec(
         "POST", "/events/batch", lambda r: EventBatchResult(r.data["received"], r.data["accepted"], r.data["duplicates"]),
         body={"events": body}, idempotent=all(e.get("event_id") is not None for e in events),
+        guard="event", skipped=lambda: EventBatchResult(len(body), 0, 0, skipped=True),
     )
 
 
 def events_identify(user_id: str, session_id: str) -> "Spec[IdentifyResult]":
     body = {"user_id": require_id(user_id, "user_id"), "session_id": require_id(session_id, "session_id")}
-    return Spec("POST", "/events/identify", lambda r: IdentifyResult(int(r.data["linked_interactions"])), body=body)
+    return Spec(
+        "POST", "/events/identify", lambda r: IdentifyResult(int(r.data["linked_interactions"])), body=body,
+        guard="event", skipped=lambda: IdentifyResult(0, skipped=True),
+    )
 
 
 # ---- recommendations ----------------------------------------------------------------------------
@@ -292,12 +305,12 @@ def recommendations_get(
         "viewed_item_ids": [require_id(i, "viewed_item_ids[]") for i in viewed_item_ids] if viewed_item_ids is not None else None,
         "placement": placement, "count": limit, "debug": debug or None,
     })
-    return Spec("POST", "/getRec", _recommendation, body=body)
+    return Spec("POST", "/getRec", _recommendation, body=body, guard="recommend")
 
 
 def _advanced(path: str, placement: Optional[str], session_id: Optional[str], **extra: Any) -> "Spec[RecommendationResponse]":
     query = {"response_format": "object", **_compact({"placement": placement, "session_id": session_id, **extra})}
-    return Spec("GET", path, _recommendation, query=query)
+    return Spec("GET", path, _recommendation, query=query, guard="recommend")
 
 
 def recommendations_popular(limit: Optional[int], placement: Optional[str], session_id: Optional[str]) -> "Spec[RecommendationResponse]":
@@ -381,4 +394,7 @@ def placements_recommend(placement: str, context: Optional[Mapping[str, Any]], l
     body = _compact({"context": _placement_context(context), "limit": limit})
     # A read in effect, but each call mints a fresh recommendation_id server-side - repeating it on
     # retry is what you want for a dropped connection, not a duplicate write.
-    return Spec("POST", f"/placements/{encode_segment(require_id(placement, 'placement'))}/recommend", _placement_recommendation, body=body)
+    return Spec(
+        "POST", f"/placements/{encode_segment(require_id(placement, 'placement'))}/recommend", _placement_recommendation, body=body,
+        guard="recommend",
+    )

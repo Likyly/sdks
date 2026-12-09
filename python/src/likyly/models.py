@@ -62,6 +62,8 @@ class EventResult:
     #: True if this ``event_id`` was already recorded - nothing was written.
     duplicate: bool = False
     event_id: Optional[str] = None
+    #: True when nothing was sent: LIKYLY was paused after a failure (circuit breaker open, see docs/RESILIENCE.md).
+    skipped: bool = False
 
 
 @dataclass(frozen=True)
@@ -70,6 +72,8 @@ class EventBatchResult:
     accepted: int
     #: Events skipped because their ``event_id`` was already recorded.
     duplicates: int
+    #: True when nothing was sent: LIKYLY was paused after a failure (circuit breaker open, see docs/RESILIENCE.md).
+    skipped: bool = False
 
 
 @dataclass(frozen=True)
@@ -116,6 +120,8 @@ class RecommendationResponse:
 class IdentifyResult:
     #: How many of the anonymous session's past interactions were attached to the user.
     linked_interactions: int
+    #: True when nothing was sent: LIKYLY was paused after a failure (circuit breaker open, see docs/RESILIENCE.md).
+    skipped: bool = False
 
 
 @dataclass(frozen=True)
