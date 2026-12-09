@@ -145,8 +145,10 @@ public class Quickstart {
         // region:config
         Likyly tuned = Likyly.builder()
             .apiKey(System.getenv("LIKYLY_SECRET_KEY"))
-            .timeout(Duration.ofSeconds(5)) // per attempt (default 10 s)
+            .timeout(Duration.ofSeconds(5)) // per attempt (default 10 s), but recommendations and events
             .maxRetries(3) // automatic retries on 429 / 502 / 503 / 504 / network errors (default 2, 0 disables)
+            .recommendTimeout(Duration.ofMillis(1500)) // a recommendation's time limit (default 2 s; eventTimeout for events)
+            .lastGoodAnswer(true) // LIKYLY down or paused: the last good answer (up to 24 h old) instead of CircuitOpenException
             .userAgent("my-shop/1.4") // appended to the SDK's User-Agent
             .baseUrl(System.getenv().getOrDefault("LIKYLY_BASE_URL", Likyly.DEFAULT_BASE_URL)) // docs:omit
             .build();

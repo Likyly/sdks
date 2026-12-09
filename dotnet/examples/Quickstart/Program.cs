@@ -133,8 +133,10 @@ var session = await likyly.Recommendations.SessionAsync(new SessionOptions { Vie
 var tuned = new LikylyClient(new LikylyClientOptions
 {
     ApiKey = Environment.GetEnvironmentVariable("LIKYLY_SECRET_KEY")!,
-    Timeout = TimeSpan.FromSeconds(5), // per attempt (default 10 s)
+    Timeout = TimeSpan.FromSeconds(5), // per attempt (default 10 s), but recommendations and events
     MaxRetries = 3, // automatic retries on 429 / 502 / 503 / 504 / network errors (default 2, 0 disables)
+    RecommendTimeout = TimeSpan.FromMilliseconds(1500), // a recommendation's time limit (default 2 s; EventTimeout for events)
+    LastGoodAnswer = true, // LIKYLY down or paused: the last good answer (up to 24 h old) instead of CircuitOpenException
     UserAgent = "my-shop/1.4", // appended to the SDK's User-Agent
     BaseUrl = Environment.GetEnvironmentVariable("LIKYLY_BASE_URL") ?? LikylyClient.DefaultBaseUrl, // docs:omit
 });
