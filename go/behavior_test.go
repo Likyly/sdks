@@ -271,9 +271,11 @@ func TestTheCallersOwnCancellationIsSurfacedUntouched(t *testing.T) {
 }
 
 // ---- retries ----------------------------------------------------------------------------------------
+// Recommendation and event calls are not retried while the circuit breaker is on (resilience_test.go): the
+// tests below that retry an event turn it off.
 
 func TestA429IsRetriedForEveryRequestHonoringRetryAfter(t *testing.T) {
-	h := newHarness(t, []step{{status: 429, headers: map[string]string{"Retry-After": "3"}, body: map[string]any{"detail": "slow down"}}, {body: evtBody}})
+	h := newHarness(t, []step{{status: 429, headers: map[string]string{"Retry-After": "3"}, body: map[string]any{"detail": "slow down"}}, {body: evtBody}}, WithCircuitBreaker(false))
 	res, err := h.client.Events.View(ctx, EventInput{UserID: "u", ItemID: "i"}) // no EventID: still safe, a 429 never reached the app
 	if err != nil || res.Duplicate {
 		t.Fatalf("%v %+v", err, res)
@@ -367,7 +369,7 @@ func TestAnEventWithoutAnEventIDIsNeverRetriedOnAnAmbiguousFailure(t *testing.T)
 }
 
 func TestAnEventWithAnEventIDIsRetried(t *testing.T) {
-	h := newHarness(t, []step{{status: 503, body: map[string]any{"detail": "x"}}, {body: map[string]any{"message": "ok", "event_id": "e1", "duplicate": true}}})
+	h := newHarness(t, []step{{status: 503, body: map[string]any{"detail": "x"}}, {body: map[string]any{"message": "ok", "event_id": "e1", "duplicate": true}}}, WithCircuitBreaker(false))
 	res, err := h.client.Events.Purchase(ctx, EventInput{EventID: "e1", UserID: "u", ItemID: "i"})
 	if err != nil || !res.Duplicate || res.EventID != "e1" || h.fake.count() != 2 {
 		t.Errorf("%v %+v calls=%d", err, res, h.fake.count())
@@ -378,7 +380,7 @@ func TestTrackManyIsRetriedOnlyIfEveryEventHasAnEventID(t *testing.T) {
 	batch := map[string]any{"received": 2, "accepted": 2, "duplicates": 0}
 	down := step{status: 503, body: map[string]any{"detail": "x"}}
 
-	a := newHarness(t, []step{down, {body: batch}})
+	a := newHarness(t, []step{down, {body: batch}}, WithCircuitBreaker(false))
 	_, err := a.client.Events.TrackMany(ctx, []TypedEvent{
 		{Type: "view", EventInput: EventInput{UserID: "u", ItemID: "1"}},
 		{Type: "view", EventInput: EventInput{UserID: "u", ItemID: "2", EventID: "e"}},
@@ -387,7 +389,7 @@ func TestTrackManyIsRetriedOnlyIfEveryEventHasAnEventID(t *testing.T) {
 		t.Errorf("partially keyed batch: err=%v calls=%d", err, a.fake.count())
 	}
 
-	b := newHarness(t, []step{down, {body: batch}})
+	b := newHarness(t, []step{down, {body: batch}}, WithCircuitBreaker(false))
 	_, err = b.client.Events.TrackMany(ctx, []TypedEvent{
 		{Type: "view", EventInput: EventInput{UserID: "u", ItemID: "1", EventID: "e1"}},
 		{Type: "view", EventInput: EventInput{UserID: "u", ItemID: "2", EventID: "e2"}},

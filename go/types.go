@@ -129,6 +129,8 @@ type EventResult struct {
 	EventID string `json:"eventId,omitempty"`
 	// Duplicate is true if this EventID was already recorded - nothing was written.
 	Duplicate bool `json:"duplicate"`
+	// Skipped is true if the event was not sent because the circuit breaker is open (LIKYLY failed moments ago).
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // EventBatchResult is the answer to Events.TrackMany.
@@ -137,6 +139,8 @@ type EventBatchResult struct {
 	Accepted int `json:"accepted"`
 	// Duplicates are events skipped because their EventID was already recorded.
 	Duplicates int `json:"duplicates"`
+	// Skipped is true if the batch was not sent because the circuit breaker is open (Accepted is then 0).
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // IdentifyInput ties an anonymous session to the user who just signed in. Both fields are required.
@@ -149,6 +153,8 @@ type IdentifyInput struct {
 type IdentifyResult struct {
 	// LinkedInteractions is how many of the session's past interactions now belong to UserID.
 	LinkedInteractions int `json:"linkedInteractions"`
+	// Skipped is true if the call was not sent because the circuit breaker is open.
+	Skipped bool `json:"skipped,omitempty"`
 }
 
 // ---- Placements ----------------------------------------------------------------------------------

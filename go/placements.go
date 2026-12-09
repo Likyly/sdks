@@ -18,6 +18,9 @@ type wirePlacementRecommendation struct {
 // Recommend returns the recommendations of one placement. Send whatever context you have (ItemID, UserID,
 // SessionID, ...): the placement's own configuration decides the strategy, fallback and filters. Send
 // RecommendationID back on the events that follow to attribute them.
+//
+// Time limit 2 s by default; while the circuit breaker is open it returns a *CircuitOpenError at once (or the
+// last good answer, with WithLastGoodFallback): show your own products then. See WithCircuitBreaker.
 func (s *PlacementsService) Recommend(ctx context.Context, req PlacementRequest, opts ...CallOption) (*PlacementResponse, error) {
 	placement, err := requireID(req.Placement, "Placement")
 	if err != nil {
@@ -34,8 +37,8 @@ func (s *PlacementsService) Recommend(ctx context.Context, req PlacementRequest,
 		body["limit"] = req.Limit
 	}
 	// A read in effect: each call mints a fresh recommendation ID, so repeating it after a dropped
-	// connection is harmless - it is retried.
-	resp, err := s.c.request(ctx, call{method: "POST", path: "/placements/" + encodeSegment(placement) + "/recommend", body: body, idempotent: true, opts: opts})
+	// connection is harmless - it is retried when the circuit breaker is off.
+	resp, err := s.c.request(ctx, call{method: "POST", path: "/placements/" + encodeSegment(placement) + "/recommend", body: body, idempotent: true, opts: opts, kind: kindRecommend})
 	if err != nil {
 		return nil, err
 	}

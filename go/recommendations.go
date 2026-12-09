@@ -224,6 +224,7 @@ func (s *RecommendationsService) advanced(ctx context.Context, path string, o Ad
 }
 
 func (s *RecommendationsService) send(ctx context.Context, cl call) (*RecommendationResponse, error) {
+	cl.kind = kindRecommend
 	resp, err := s.c.request(ctx, cl)
 	if err != nil {
 		return nil, err

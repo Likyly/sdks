@@ -58,6 +58,12 @@ type core struct {
 	userAgent  string
 	sleep      func(context.Context, time.Duration) error
 	random     func() float64
+	// timeoutSet: the caller chose the timeout (WithTimeout); otherwise recommendation and event calls get 2 s.
+	timeoutSet bool
+	breaker    bool
+	store      CircuitStore
+	lastGood   bool
+	now        func() time.Time
 }
 
 type response struct {
@@ -75,10 +81,15 @@ type call struct {
 	// dropped connection): false for events without an EventID, where a blind retry could record the event twice.
 	idempotent bool
 	opts       []CallOption
+	// kind marks the calls made while a page is built (recommendations, events): time limit and circuit breaker.
+	kind callKind
 }
 
 func (c *core) request(ctx context.Context, cl call) (*response, error) {
 	cfg := callConfig{timeout: c.timeout}
+	if cl.kind != kindOther && !c.timeoutSet {
+		cfg.timeout = pageCallTimeout
+	}
 	for _, o := range cl.opts {
 		o(&cfg)
 	}
@@ -94,6 +105,9 @@ func (c *core) request(ctx context.Context, cl call) (*response, error) {
 		if payload, err = json.Marshal(cl.body); err != nil {
 			return nil, validationf("request body is not valid JSON: %v", err)
 		}
+	}
+	if cl.kind != kindOther && c.breaker {
+		return c.guarded(ctx, cl, payload, cfg) // never retried: the first failure opens the breaker
 	}
 	for attempt := 0; ; attempt++ {
 		resp, err := c.once(ctx, cl.method, target, payload, cfg.timeout)

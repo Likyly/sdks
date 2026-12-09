@@ -2,6 +2,7 @@ package likyly
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -20,7 +21,9 @@ type wireEventResult struct {
 // types are open strings - the six helpers are conveniences, not a closed list.
 //
 // Retries: a failed call is only retried automatically when it carries an EventID (then a replay is
-// harmless); without one, an ambiguous failure is returned rather than risking a duplicate.
+// harmless); without one, an ambiguous failure is returned rather than risking a duplicate. With the circuit
+// breaker on (the default), event calls are not retried, and while it is open they are skipped: no request,
+// a nil error and a result with Skipped set (see WithCircuitBreaker).
 func (s *EventsService) Track(ctx context.Context, eventType string, event EventInput, opts ...CallOption) (*EventResult, error) {
 	t, err := requireEventType(eventType)
 	if err != nil {
@@ -30,7 +33,10 @@ func (s *EventsService) Track(ctx context.Context, eventType string, event Event
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/" + encodeSegment(t), body: body, idempotent: event.EventID != "", opts: opts})
+	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/" + encodeSegment(t), body: body, idempotent: event.EventID != "", opts: opts, kind: kindEvent})
+	if errors.Is(err, ErrCircuitOpen) {
+		return &EventResult{Skipped: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +73,10 @@ func (s *EventsService) TrackMany(ctx context.Context, events []TypedEvent, opts
 			allKeyed = false
 		}
 	}
-	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/batch", body: map[string]any{"events": entries}, idempotent: allKeyed, opts: opts})
+	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/batch", body: map[string]any{"events": entries}, idempotent: allKeyed, opts: opts, kind: kindEvent})
+	if errors.Is(err, ErrCircuitOpen) {
+		return &EventBatchResult{Received: len(events), Skipped: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +99,10 @@ func (s *EventsService) Identify(ctx context.Context, in IdentifyInput, opts ...
 		return nil, err
 	}
 	// Only ever reassigns not-yet-attributed rows: replaying it is harmless.
-	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/identify", body: map[string]any{"user_id": userID, "session_id": sessionID}, idempotent: true, opts: opts})
+	resp, err := s.c.request(ctx, call{method: "POST", path: "/events/identify", body: map[string]any{"user_id": userID, "session_id": sessionID}, idempotent: true, opts: opts, kind: kindEvent})
+	if errors.Is(err, ErrCircuitOpen) {
+		return &IdentifyResult{Skipped: true}, nil
+	}
 	if err != nil {
 		return nil, err
 	}

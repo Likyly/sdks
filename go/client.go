@@ -50,6 +50,11 @@ type config struct {
 	doer       Doer
 	sleep      func(context.Context, time.Duration) error
 	random     func() float64
+	timeoutSet bool
+	breaker    bool
+	store      CircuitStore
+	lastGood   bool
+	now        func() time.Time
 }
 
 // Option configures New.
@@ -62,11 +67,15 @@ func WithBaseURL(u string) Option { return func(c *config) { c.baseURL = u } }
 // LIKYLY uses your only catalog.
 func WithCatalog(name string) Option { return func(c *config) { c.catalog = name } }
 
-// WithTimeout sets the per-attempt request timeout. Default 10s.
-func WithTimeout(d time.Duration) Option { return func(c *config) { c.timeout = d } }
+// WithTimeout sets the per-attempt request timeout. Default 10s, and 2s for recommendation and event calls
+// (the calls made while a page is built); once set, it applies to every call.
+func WithTimeout(d time.Duration) Option {
+	return func(c *config) { c.timeout, c.timeoutSet = d, true }
+}
 
 // WithMaxRetries sets the automatic retries on transient failures (429, 502, 503, 504, dropped
-// connections). Default 2. Use 0 to disable.
+// connections). Default 2. Use 0 to disable. Recommendation and event calls are not retried while the circuit
+// breaker is on (WithCircuitBreaker).
 func WithMaxRetries(n int) Option { return func(c *config) { c.maxRetries = n } }
 
 // WithUserAgent appends a suffix to the SDK's User-Agent, e.g. "my-shop/1.4".
@@ -86,9 +95,14 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 		maxRetries: 2,
 		sleep:      defaultSleep,
 		random:     defaultRandom,
+		breaker:    true,
+		now:        time.Now,
 	}
 	for _, o := range opts {
 		o(&cfg)
+	}
+	if cfg.store == nil {
+		cfg.store = newMemoryStore(cfg.now)
 	}
 	if cfg.doer == nil {
 		cfg.doer = http.DefaultClient
@@ -107,6 +121,11 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 		userAgent:  ua,
 		sleep:      cfg.sleep,
 		random:     cfg.random,
+		timeoutSet: cfg.timeoutSet,
+		breaker:    cfg.breaker,
+		store:      cfg.store,
+		lastGood:   cfg.lastGood,
+		now:        cfg.now,
 	}
 	return &Client{
 		Items:           &ItemsService{c},
