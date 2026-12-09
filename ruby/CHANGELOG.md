@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/Likyly/sdks/compare/ruby-v1.0.2...ruby-v1.1.0) (2026-12-09)
+
+
+### Features
+
+* placement context exclude_item_ids in every SDK - a product never twice on one page ([26daea9](https://github.com/Likyly/sdks/commit/26daea9001bbad8847f8fad29e4690b0e942e7e3))
+* **ruby:** resilience contract for recommendations and events - 2 s time limit, circuit breaker, last good answer ([d67a39f](https://github.com/Likyly/sdks/commit/d67a39f33b2a6d8c76e5ac77ea3a8764bfb08cc3))
+
+
+### Documentation
+
+* "When LIKYLY is slow or down" in every generated README - time limit, circuit breaker, fallback and shared state with each SDK's own option and error names (sdks.json resilience + errors.paused), config rows for the new options; TypeScript and PHP READMEs back in sync with the generator ([5a62103](https://github.com/Likyly/sdks/commit/5a62103828c276846e7a422cffbd281beb4e3c7c))
+
 ## [1.0.2](https://github.com/Likyly/sdks/compare/ruby-v1.0.1...ruby-v1.0.2) (2026-11-20)
 
 
