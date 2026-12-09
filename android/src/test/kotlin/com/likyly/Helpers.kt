@@ -1,5 +1,6 @@
 package com.likyly
 
+import kotlinx.coroutines.delay
 import java.io.File
 import java.io.IOException
 import java.net.URI
@@ -8,7 +9,7 @@ import java.net.URLDecoder
 /** A scripted transport: records every request and plays the queued responses (or throws the queued errors). */
 class FakeTransport : LikylyTransport {
     val requests = mutableListOf<HttpRequest>()
-    private val queue = ArrayDeque<() -> HttpResponse>()
+    private val queue = ArrayDeque<suspend () -> HttpResponse>()
 
     fun reply(status: Int, body: Any?, headers: Map<String, String> = emptyMap()): FakeTransport {
         val bytes = when (body) {
@@ -22,6 +23,16 @@ class FakeTransport : LikylyTransport {
 
     fun fail(e: IOException): FakeTransport {
         queue.addLast { throw e }
+        return this
+    }
+
+    /** A slow LIKYLY: the answer comes after [delayMillis] (real time). */
+    fun replyAfter(delayMillis: Long, status: Int, body: Any?): FakeTransport {
+        val bytes = Json.encode(body).toByteArray()
+        queue.addLast {
+            delay(delayMillis)
+            HttpResponse(status, emptyMap(), bytes)
+        }
         return this
     }
 
@@ -43,7 +54,10 @@ val HttpRequest.query: Map<String, String>
 
 val HttpRequest.json: Any? get() = body?.let { Json.parse(String(it, Charsets.UTF_8)) }
 
-/** Builds a client with no real waiting: sleeps are recorded, jitter is fixed, the clock is settable. */
+/**
+ * Builds a client with no real waiting: sleeps are recorded, jitter is fixed, the clock is settable. Its circuit
+ * breaker has a store of its own unless [LikylyOptions.circuitStore] is set (never the app-wide shared one).
+ */
 class TestClient(
     options: LikylyOptions = LikylyOptions(),
     val transport: FakeTransport = FakeTransport(),
@@ -52,7 +66,7 @@ class TestClient(
     var clock = 1_000_000L
     val likyly = Likyly(
         "pk_test",
-        options.copy(baseUrl = "https://api.example.test", transport = transport),
+        options.copy(baseUrl = "https://api.example.test", transport = transport, circuitStore = options.circuitStore ?: InMemoryCircuitStore()),
         { sleeps += it },
         { 0.5 },
         { clock },

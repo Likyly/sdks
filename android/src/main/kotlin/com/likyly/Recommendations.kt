@@ -25,8 +25,8 @@ public class Recommendations internal constructor(private val core: Core) {
             body["count"] = it
         }
         if (request.debug) body["debug"] = true
-        // A read: repeating it only mints another recommendation id, so it is retried.
-        return send(Call("POST", "/getRec", body = body, idempotent = true))
+        // A read: repeating it only mints another recommendation id. Time limit and circuit breaker as placements.recommend.
+        return send(Call("POST", "/getRec", body = body, idempotent = true, guarded = Guarded.RECOMMEND))
     }
 
     // ---- Advanced Recommendations: ids travel in the URL path here, so they cannot contain "/". ----
@@ -108,7 +108,7 @@ public class Recommendations internal constructor(private val core: Core) {
     }
 
     private suspend fun send(call: Call): RecommendationResponse {
-        val w = core.request(call)
+        val w = if (call.guarded != null) core.guarded(call, call.guarded).data else core.request(call)
         return RecommendationResponse(
             recommendationId = w.string("recommendation_id") ?: "",
             strategy = w.string("strategy") ?: "",

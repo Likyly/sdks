@@ -33,8 +33,9 @@ public class TimeoutException(public val timeoutMillis: Long, cause: Throwable? 
     LikylyException("request timed out after ${timeoutMillis}ms", cause)
 
 /**
- * LIKYLY did not answer a moment ago (network error, timeout, 429 or 5xx), so placement calls are skipped
- * for `pauseSeconds`: show your own fallback content straight away.
+ * LIKYLY failed a moment ago (a network error, a timeout, a 429 or a 5xx), so the circuit breaker is open: the
+ * recommendation call sent nothing and failed at once. Show your own fallback content straight away.
+ * [retryInSeconds] is what is left of the pause; the first call after it is sent.
  */
 public class PausedException(public val retryInSeconds: Long) :
     LikylyException("LIKYLY did not answer a moment ago: calls resume in ${retryInSeconds}s")

@@ -75,6 +75,17 @@ internal class Call(
      * false for events without an eventId, where a blind retry could record the event twice.
      */
     val idempotent: Boolean,
+    /** A recommendation or event call: its own time limit and the circuit breaker (docs/RESILIENCE.md). */
+    val guarded: Guarded? = null,
+)
+
+/** What a guarded call returns. */
+internal class Reply(
+    val data: Map<String, Any?>,
+    /** An event not sent: the circuit breaker is open. */
+    val skipped: Boolean = false,
+    /** The last good answer, served because LIKYLY failed or the breaker is open. */
+    val fallback: Boolean = false,
 )
 
 /** The only place that talks HTTP: auth header, catalog parameter, timeout, retries with backoff, error mapping. */
@@ -88,16 +99,63 @@ internal class Core(
     private val transport: LikylyTransport,
     private val sleep: suspend (Long) -> Unit,
     private val random: () -> Double,
+    private val recommendTimeoutMillis: Long = 2_500,
+    private val eventTimeoutMillis: Long = 2_000,
+    /** Where the circuit breaker keeps its state; null turns it off. */
+    circuitStore: CircuitStore? = null,
+    pauseMillis: Long = 30_000,
+    lastGoodAnswer: Boolean = false,
+    now: () -> Long = { System.currentTimeMillis() },
 ) {
     private val baseUrl = baseUrl.trimEnd('/')
+    internal val breaker = circuitStore?.let { CircuitBreaker(it, this.baseUrl, pauseMillis, now) }
+    private val lastGood = if (lastGoodAnswer) LastGoodAnswers(now) else null
 
-    suspend fun request(call: Call): Map<String, Any?> {
+    suspend fun request(call: Call): Map<String, Any?> =
+        send(call, buildUrl(call.path, call.query), call.body?.let { Json.encode(it).toByteArray(Charsets.UTF_8) }, timeoutMillis, exact = false)
+
+    /**
+     * A recommendation or event call: its own time limit, and the circuit breaker. With the breaker on, the call is
+     * sent once (a retry would make the screen wait again); while it is open nothing is sent - a recommendation throws
+     * [PausedException] (or returns the last good answer), an event is skipped. With the breaker off, it is retried like
+     * any other call.
+     */
+    suspend fun guarded(call: Call, kind: Guarded): Reply {
         val url = buildUrl(call.path, call.query)
         val payload = call.body?.let { Json.encode(it).toByteArray(Charsets.UTF_8) }
+        val limit = if (kind == Guarded.RECOMMEND) recommendTimeoutMillis else eventTimeoutMillis
+        val breaker = breaker ?: return Reply(send(call, url, payload, limit, exact = true))
+
+        val fallbackKey = if (kind == Guarded.RECOMMEND && lastGood != null) {
+            "${call.method} $url " + (payload?.let { String(it, Charsets.UTF_8) } ?: "")
+        } else {
+            null
+        }
+        fun lastGoodAnswer(): Reply? = fallbackKey?.let { lastGood?.get(it) }?.let { Reply(it, fallback = true) }
+
+        val remaining = breaker.remainingMillis()
+        if (remaining > 0) {
+            if (kind == Guarded.EVENT) return Reply(emptyMap(), skipped = true)
+            lastGoodAnswer()?.let { return it }
+            throw PausedException((remaining + 999) / 1000)
+        }
+        try {
+            val data = once(call.method, url, payload, limit, exact = true)
+            if (fallbackKey != null) lastGood?.put(fallbackKey, data)
+            return Reply(data)
+        } catch (e: LikylyException) {
+            if (!CircuitBreaker.trips(e)) throw e // a 4xx: a mistake in the call, which a pause would not fix
+            breaker.open(e)
+            lastGoodAnswer()?.let { return it }
+            throw e
+        }
+    }
+
+    private suspend fun send(call: Call, url: String, payload: ByteArray?, limit: Long, exact: Boolean): Map<String, Any?> {
         var attempt = 0
         while (true) {
             try {
-                return once(call.method, url, payload)
+                return once(call.method, url, payload, limit, exact)
             } catch (e: LikylyException) {
                 val delay = retryDelay(e, attempt, call.idempotent)
                 if (delay == null || attempt >= maxRetries) throw e
@@ -135,23 +193,25 @@ internal class Core(
         return sb.toString()
     }
 
-    private suspend fun once(method: String, url: String, payload: ByteArray?): Map<String, Any?> {
+    /** [exact]: [limit] covers the whole call (a guarded call); otherwise it is the transport's own timeout. */
+    private suspend fun once(method: String, url: String, payload: ByteArray?, limit: Long, exact: Boolean): Map<String, Any?> {
         val headers = linkedMapOf(
             "X-API-Key" to apiKey,
             "Accept" to "application/json",
             "User-Agent" to userAgent,
         )
         if (payload != null) headers["Content-Type"] = "application/json"
-        val request = HttpRequest(method, url, headers, payload, timeoutMillis)
+        val request = HttpRequest(method, url, headers, payload, limit)
         val response = try {
-            // A safety net over the transport's own timeouts (a custom transport may have none).
-            withTimeoutOrNull(timeoutMillis + 1000) { transport.send(request) } ?: throw TimeoutException(timeoutMillis)
+            // A safety net over the transport's own timeouts (a custom transport may have none); for a guarded call,
+            // the time limit itself: connection and read timeouts alone would let a trickling answer hold the screen.
+            withTimeoutOrNull(if (exact) limit else limit + 1000) { transport.send(request) } ?: throw TimeoutException(limit)
         } catch (e: LikylyException) {
             throw e
         } catch (e: CancellationException) {
             throw e
         } catch (e: SocketTimeoutException) {
-            throw TimeoutException(timeoutMillis, e)
+            throw TimeoutException(limit, e)
         } catch (e: IOException) {
             throw NetworkException("could not reach the API: ${e.message ?: e.javaClass.simpleName}", e)
         }

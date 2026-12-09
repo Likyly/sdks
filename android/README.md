@@ -95,14 +95,30 @@ A complete ViewModel is in [examples/RecommendationsViewModel.kt](examples/Recom
 
 ## When LIKYLY is unavailable
 
-Placement answers are cached in memory for one hour (same placement, limit and context), so going back to a
-screen costs nothing. After a network error, a timeout, a 429 or a 5xx, placement calls throw `PausedException`
-at once for 30 seconds, so the screen shows its own content instead of waiting. Tune or disable both:
+A screen is never held by LIKYLY. The recommendation calls (`placements.recommend`, `recommendations.get`) and
+the event calls (`events`) follow LIKYLY's [resilience contract](https://github.com/Likyly/sdks/blob/main/docs/RESILIENCE.md):
+
+- **Time limit**: 2.5 s for a recommendation, 2 s for an event, counted from the moment the call is sent
+  (`recommendTimeoutMillis`, `eventTimeoutMillis`).
+- **Circuit breaker**: the first network error, timeout, 5xx or 429 opens it for 30 s (a 429 or 503 with
+  `Retry-After` sets the pause instead, between 1 and 300 s). While it is open nothing is sent: recommendation
+  calls throw `PausedException` at once, so the screen shows its own content instead of waiting, and events are
+  skipped (their result has `skipped = true`). The first call after the pause is sent. Other 4xx errors never
+  open it; a 2xx (even `X-Likyly-Cache: DEGRADED`) is a success. These calls are sent once, never retried.
+- **Its state** is shared by every client of the app process. To keep it across launches, pass
+  `circuitStore = FileCircuitStore(context.filesDir)`, or wrap your `SharedPreferences` in a `CircuitStore`
+  (`get(key)`, `set(key, value, ttlMillis)`).
+- **Fallback**: with `lastGoodAnswer = true`, a failed or skipped recommendation call returns the last good
+  answer of the same call (same placement and context) when it is less than 24 hours old.
+
+Placement answers are also cached in memory for one hour (same placement, limit and context), so going back to
+a screen costs nothing.
 
 ```kotlin
-Likyly(key, LikylyOptions(cache = RecommendCacheOptions(ttlSeconds = 600, pauseSeconds = 15)))
-Likyly(key, LikylyOptions(cache = null))   // no cache, no pause
-likyly.clearRecommendationCache()          // forget the cached answers
+Likyly(key, LikylyOptions(cache = RecommendCacheOptions(ttlSeconds = 600)))
+Likyly(key, LikylyOptions(cache = null))                                 // no cache
+Likyly(key, LikylyOptions(circuitStore = FileCircuitStore(context.filesDir), lastGoodAnswer = true))
+likyly.clearRecommendationCache()                                        // forget the cached answers, end a pause
 ```
 
 ## Configuration
@@ -111,14 +127,20 @@ likyly.clearRecommendationCache()          // forget the cached answers
 |---|---|---|
 | Base URL | `baseUrl` | `https://api.likyly.com` |
 | Catalog | `catalog` | your only catalog |
-| Timeout | `timeoutMillis` (per attempt) | 10 000 |
+| Timeout | `timeoutMillis` (per attempt, but recommendations and events) | 10 000 |
 | Retries | `maxRetries` | 2 |
 | User-Agent suffix | `userAgent` | none |
-| Recommendation cache | `cache` | 1 hour; 30 s pause after a failure |
+| Recommendation cache | `cache` | 1 hour |
 | HTTP stack | `transport` (`LikylyTransport`) | `HttpURLConnection` |
+| Recommendation time limit | `recommendTimeoutMillis` | 2 500 |
+| Event time limit | `eventTimeoutMillis` | 2 000 |
+| Circuit breaker | `circuitBreaker` | `true` (30 s pause, `cache.pauseSeconds`) |
+| Circuit breaker state | `circuitStore` (`CircuitStore`) | in memory, shared by the app process |
+| Last good answer as fallback | `lastGoodAnswer` | `false` |
 
-Retries: 429, 502, 503, 504 and dropped connections are retried with backoff (a `Retry-After` up to 60 s is
-honoured). An event without `eventId` is never retried after an ambiguous failure, so it is never recorded twice.
+Retries: outside recommendations and events, 429, 502, 503, 504 and dropped connections are retried with
+backoff (a `Retry-After` up to 60 s is honoured). With `circuitBreaker = false`, recommendations and events are
+retried too, except an event without `eventId` after an ambiguous failure, so it is never recorded twice.
 
 ## Errors
 
@@ -129,7 +151,7 @@ Every exception is a `LikylyException`; coroutine cancellation is never wrapped.
 | `ValidationException` | invalid call, caught before sending, or a 422 (`statusCode`, `requestId`) |
 | `NetworkException` | no HTTP response (offline, DNS, connection reset) |
 | `TimeoutException` | the request timed out |
-| `PausedException` | LIKYLY failed moments ago; `retryInSeconds` |
+| `PausedException` | LIKYLY failed moments ago: the circuit breaker is open, nothing was sent; `retryInSeconds` |
 | `ApiException` | any other error status: `statusCode`, `requestId`, `retryAfterSeconds`, `body` |
 | `AuthenticationException` | 401 - missing, invalid or revoked key |
 | `PermissionDeniedException` | 403 - e.g. an operation the public key cannot do |

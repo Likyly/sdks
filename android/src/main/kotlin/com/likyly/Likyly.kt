@@ -13,16 +13,39 @@ public data class LikylyOptions(
     val baseUrl: String = DEFAULT_BASE_URL,
     /** Which of your catalogs to use, if your account has several. Omit it if you have one. */
     val catalog: String? = null,
-    /** Per-attempt request timeout. */
+    /** Per-attempt request timeout of every call but recommendations and events (see [recommendTimeoutMillis]). */
     val timeoutMillis: Long = 10_000,
     /** Automatic retries on transient failures (429, 502, 503, 504, dropped connections). 0 disables them. */
     val maxRetries: Int = 2,
     /** Appended to the SDK's User-Agent, e.g. "my-shop-android/4.2". */
     val userAgent: String? = null,
-    /** Placement recommendation cache and pause after a failure; null turns both off. */
+    /** Placement recommendation cache; null turns it off. */
     val cache: RecommendCacheOptions? = RecommendCacheOptions(),
     /** The HTTP stack. Defaults to java.net.HttpURLConnection. */
     val transport: LikylyTransport = UrlConnectionTransport,
+    /**
+     * Time limit of a recommendation call (placements.recommend, recommendations.get), counted from the moment it is
+     * sent. Default 2.5 s: a screen is never held longer by LIKYLY.
+     */
+    val recommendTimeoutMillis: Long = 2_500,
+    /** Time limit of an event call (events: track, trackMany, identify and the shortcuts). Default 2 s. */
+    val eventTimeoutMillis: Long = 2_000,
+    /**
+     * The circuit breaker of recommendations and events, on by default: after a timeout, a network error, a 5xx or a
+     * 429, nothing is sent for 30 s (or the Retry-After of a 429 / 503, between 1 and 300 s) - recommendations throw
+     * [PausedException] at once and events are skipped - and those calls are never retried.
+     */
+    val circuitBreaker: Boolean = true,
+    /**
+     * Where the circuit breaker keeps its state. Default (null): [InMemoryCircuitStore.shared], shared by every client
+     * of the app process. [FileCircuitStore] on `context.filesDir`, or your SharedPreferences, keep it across launches.
+     */
+    val circuitStore: CircuitStore? = null,
+    /**
+     * When LIKYLY fails or the breaker is open, return the last good answer of the same recommendation call (same
+     * placement and context) if it is less than 24 hours old, instead of throwing. Kept in memory. Default false.
+     */
+    val lastGoodAnswer: Boolean = false,
 )
 
 /**
@@ -60,7 +83,17 @@ public class Likyly internal constructor(
             )
         }
         val ua = "likyly-android/$LIKYLY_VERSION" + (options.userAgent?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
-        val core = Core(apiKey, options.baseUrl, options.catalog, options.timeoutMillis, options.maxRetries, ua, options.transport, sleep, random)
+        // cache.pauseSeconds predates the breaker: still honoured as its pause, 0 turning it off.
+        val pauseMillis = (options.cache?.pauseSeconds ?: 30L) * 1000
+        val core = Core(
+            apiKey, options.baseUrl, options.catalog, options.timeoutMillis, options.maxRetries, ua, options.transport, sleep, random,
+            recommendTimeoutMillis = options.recommendTimeoutMillis,
+            eventTimeoutMillis = options.eventTimeoutMillis,
+            circuitStore = if (options.circuitBreaker && pauseMillis > 0) options.circuitStore ?: InMemoryCircuitStore.shared else null,
+            pauseMillis = pauseMillis,
+            lastGoodAnswer = options.lastGoodAnswer,
+            now = now,
+        )
         events = Events(core)
         placements = Placements(core, options.cache?.let { RecommendCache(it, now) })
         recommendations = Recommendations(core)

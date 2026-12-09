@@ -47,7 +47,7 @@ class BehaviorTest {
 
     @Test
     fun eventWithEventIdIsRetried() = runBlocking {
-        val t = TestClient()
+        val t = TestClient(LikylyOptions(circuitBreaker = false)) // the breaker sends an event once
         t.transport.reply(503, null).fail(SocketTimeoutException("slow")).reply(200, eventBody)
         t.likyly.events.purchase(EventInput(itemId = "SKU-1", userId = "u", eventId = "purchase_1_SKU-1"))
         assertEquals(3, t.transport.requests.size)
@@ -56,7 +56,7 @@ class BehaviorTest {
 
     @Test
     fun rateLimitIsAlwaysRetriedHonoringRetryAfter() = runBlocking {
-        val t = TestClient()
+        val t = TestClient(LikylyOptions(circuitBreaker = false))
         t.transport.reply(429, mapOf("detail" to "slow down"), mapOf("Retry-After" to "3")).reply(200, eventBody)
         t.likyly.events.view(EventInput(itemId = "SKU-1", sessionId = "s")) // no eventId: 429 is still safe
         assertEquals(listOf(3000L), t.sleeps)
@@ -74,7 +74,7 @@ class BehaviorTest {
 
     @Test
     fun maxRetriesIsRespected() = runBlocking {
-        val t = TestClient(LikylyOptions(maxRetries = 2, cache = null))
+        val t = TestClient(LikylyOptions(maxRetries = 2, cache = null, circuitBreaker = false))
         repeat(3) { t.transport.reply(502, "<html>Bad gateway</html>") }
         val e = assertFailsWith<ApiException> { t.likyly.recommendations.get() }
         assertEquals(502, e.statusCode)

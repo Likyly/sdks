@@ -8,8 +8,10 @@ import java.util.TimeZone
  * What your visitors do: `likyly.events`. [track] is the one mechanism; [view], [click], ... are shortcuts
  * that call it with the matching event type.
  *
- * Retries: a failed call is only retried automatically when it carries an eventId (then a replay is harmless);
- * without one, an ambiguous failure is thrown rather than risking a duplicate.
+ * Time limit 2 s. For a short while after LIKYLY failed (the circuit breaker is open), events are skipped: nothing is
+ * sent and the result says `skipped`. A failed event is not retried; with LikylyOptions.circuitBreaker off, it is
+ * retried when it carries an eventId (then a replay is harmless) - without one, an ambiguous failure is thrown rather
+ * than risking a duplicate.
  */
 public class Events internal constructor(private val core: Core) {
 
@@ -17,7 +19,9 @@ public class Events internal constructor(private val core: Core) {
     public suspend fun track(type: String, event: EventInput): EventResult {
         val t = requireEventType(type)
         val body = eventBody(event)
-        val w = core.request(Call("POST", "/events/${encodeSegment(t)}", body = body, idempotent = !event.eventId.isNullOrEmpty()))
+        val reply = core.guarded(Call("POST", "/events/${encodeSegment(t)}", body = body, idempotent = !event.eventId.isNullOrEmpty()), Guarded.EVENT)
+        if (reply.skipped) return EventResult(SKIPPED, event.eventId, duplicate = false, skipped = true)
+        val w = reply.data
         return EventResult(w.string("message") ?: "", w.string("event_id"), w.bool("duplicate") ?: false)
     }
 
@@ -32,7 +36,9 @@ public class Events internal constructor(private val core: Core) {
             }
         }
         val allKeyed = events.all { !it.event.eventId.isNullOrEmpty() }
-        val w = core.request(Call("POST", "/events/batch", body = mapOf("events" to entries), idempotent = allKeyed))
+        val reply = core.guarded(Call("POST", "/events/batch", body = mapOf("events" to entries), idempotent = allKeyed), Guarded.EVENT)
+        if (reply.skipped) return EventBatchResult(0, 0, 0, skipped = true)
+        val w = reply.data
         return EventBatchResult(w.int("received") ?: 0, w.int("accepted") ?: 0, w.int("duplicates") ?: 0)
     }
 
@@ -42,7 +48,9 @@ public class Events internal constructor(private val core: Core) {
      */
     public suspend fun identify(userId: String, sessionId: String): IdentifyResult {
         val body = mapOf("user_id" to requireId(userId, "userId"), "session_id" to requireId(sessionId, "sessionId"))
-        val w = core.request(Call("POST", "/events/identify", body = body, idempotent = true))
+        val reply = core.guarded(Call("POST", "/events/identify", body = body, idempotent = true), Guarded.EVENT)
+        if (reply.skipped) return IdentifyResult(0, skipped = true)
+        val w = reply.data
         return IdentifyResult(w.int("linked_interactions") ?: 0)
     }
 
@@ -63,6 +71,10 @@ public class Events internal constructor(private val core: Core) {
 
     /** The visitor bought the item. Set eventId (e.g. "purchase_<orderId>_<itemId>") so a retry can never count it twice. */
     public suspend fun purchase(event: EventInput): EventResult = track("purchase", event)
+
+    private companion object {
+        const val SKIPPED = "skipped: LIKYLY is paused after a failure"
+    }
 
     private fun eventBody(e: EventInput): Map<String, Any?> {
         val itemId = requireId(e.itemId, "itemId")

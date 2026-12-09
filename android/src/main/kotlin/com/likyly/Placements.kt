@@ -2,24 +2,23 @@ package com.likyly
 
 /**
  * Placement recommendations are cached in memory for [ttlSeconds] (same placement, limit and context; who the
- * anonymous visitor is does not count), and after LIKYLY fails (network error, timeout, 429, 5xx) placement calls
- * throw [PausedException] at once for [pauseSeconds], so the screen shows its own fallback instead of waiting.
+ * anonymous visitor is does not count). After LIKYLY fails (network error, timeout, 429, 5xx), the client's circuit
+ * breaker makes recommendation calls throw [PausedException] at once for [pauseSeconds] (or the Retry-After of a 429
+ * / 503), so the screen shows its own fallback instead of waiting.
  */
 public data class RecommendCacheOptions(
     /** How long an answer is reused. 0 disables the cache. */
     val ttlSeconds: Long = 3600,
-    /** After LIKYLY fails, how long to skip calls. 0 always calls. */
+    /** After LIKYLY fails, how long the circuit breaker skips calls. 0 turns it off (prefer LikylyOptions.circuitBreaker). */
     val pauseSeconds: Long = 30,
 )
 
 internal class RecommendCache(options: RecommendCacheOptions, private val now: () -> Long) {
     private val ttlMs = maxOf(0L, options.ttlSeconds) * 1000
-    private val pauseMs = maxOf(0L, options.pauseSeconds) * 1000
     private val entries = object : LinkedHashMap<String, Pair<Long, PlacementResponse>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, PlacementResponse>>?): Boolean =
             size > MAX_ENTRIES
     }
-    @Volatile private var pausedUntil = 0L
 
     @Synchronized
     fun get(key: String): PlacementResponse? {
@@ -41,19 +40,6 @@ internal class RecommendCache(options: RecommendCacheOptions, private val now: (
     @Synchronized
     fun clear() {
         entries.clear()
-        pausedUntil = 0L
-    }
-
-    fun isPaused(): Boolean = now() < pausedUntil
-
-    fun pauseRemainingSeconds(): Long = maxOf(0L, (pausedUntil - now() + 999) / 1000)
-
-    fun recordFailure() {
-        if (pauseMs > 0) pausedUntil = now() + pauseMs
-    }
-
-    fun recordSuccess() {
-        pausedUntil = 0L
     }
 
     companion object {
@@ -72,6 +58,10 @@ public class Placements internal constructor(private val core: Core, internal va
      * Recommendations for one placement: send whatever context you have (itemId, userId, sessionId, ...) - the
      * placement's own configuration decides the strategy, fallback and filters. Send recommendationId back on
      * the events that follow to attribute them.
+     *
+     * Time limit 2.5 s, no retry. For a short while after LIKYLY failed (the circuit breaker is open) it sends nothing
+     * and throws [PausedException] at once - or returns the last good answer, with LikylyOptions.lastGoodAnswer - so
+     * the screen shows its own fallback.
      */
     public suspend fun recommend(request: PlacementRequest): PlacementResponse {
         val placement = requireId(request.placement, "placement")
@@ -82,28 +72,23 @@ public class Placements internal constructor(private val core: Core, internal va
 
         val key = if (cache != null) cacheKey(placement, request) else ""
         cache?.get(key)?.let { return it }
-        if (cache != null && cache.isPaused()) throw PausedException(cache.pauseRemainingSeconds())
-        try {
-            // A read in effect: each call mints a fresh recommendation id, so repeating it is harmless - it is retried.
-            val w = core.request(Call("POST", "/placements/${encodeSegment(placement)}/recommend", body = body, idempotent = true))
-            val result = PlacementResponse(
-                recommendationId = w.string("recommendation_id") ?: "",
-                placement = w.string("placement") ?: placement,
-                strategyUsed = w.string("strategy_used") ?: "",
-                items = recommendedItems(w.list("items")),
-            )
-            cache?.recordSuccess()
-            cache?.set(key, result)
-            return result
-        } catch (e: LikylyException) {
-            if (isOutage(e)) cache?.recordFailure()
-            throw e
-        }
+        // A read in effect: each call mints a fresh recommendation id, so repeating it is harmless.
+        val reply = core.guarded(Call("POST", "/placements/${encodeSegment(placement)}/recommend", body = body, idempotent = true), Guarded.RECOMMEND)
+        val w = reply.data
+        val result = PlacementResponse(
+            recommendationId = w.string("recommendation_id") ?: "",
+            placement = w.string("placement") ?: placement,
+            strategyUsed = w.string("strategy_used") ?: "",
+            items = recommendedItems(w.list("items")),
+        )
+        if (!reply.fallback) cache?.set(key, result)
+        return result
     }
 
     /** Forgets every cached answer (e.g. after "Vider le cache" in the LIKYLY console) and ends a pause. */
     public fun clearCache() {
         cache?.clear()
+        core.breaker?.close()
     }
 
     private fun contextBody(c: PlacementContext): Map<String, Any?> {
@@ -127,8 +112,4 @@ public class Placements internal constructor(private val core: Core, internal va
         val ctx = request.context?.let { contextBody(it.copy(sessionId = null, anonymousId = null)) } ?: emptyMap()
         return "$placement|${request.limit ?: ""}|${Json.encode(ctx.toSortedMap())}"
     }
-
-    /** LIKYLY down or overloaded, as opposed to a mistake in the call (4xx). */
-    private fun isOutage(e: LikylyException): Boolean =
-        e is NetworkException || e is TimeoutException || e is RateLimitException || (e.httpStatus ?: 0) >= 500
 }

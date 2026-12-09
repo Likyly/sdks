@@ -24,11 +24,14 @@ public data class EventInput(
 /** One event of a [Events.trackMany] batch, with its own type. */
 public data class TypedEvent(val type: String, val event: EventInput)
 
-public data class EventResult(val message: String, val eventId: String?, val duplicate: Boolean)
+/** [skipped]: nothing was sent, LIKYLY is paused after a failure (the circuit breaker is open). */
+public data class EventResult(val message: String, val eventId: String?, val duplicate: Boolean, val skipped: Boolean = false)
 
-public data class EventBatchResult(val received: Int, val accepted: Int, val duplicates: Int)
+/** [skipped]: nothing was sent, LIKYLY is paused after a failure (the circuit breaker is open). */
+public data class EventBatchResult(val received: Int, val accepted: Int, val duplicates: Int, val skipped: Boolean = false)
 
-public data class IdentifyResult(val linkedInteractions: Int)
+/** [skipped]: nothing was sent, LIKYLY is paused after a failure (the circuit breaker is open). */
+public data class IdentifyResult(val linkedInteractions: Int, val skipped: Boolean = false)
 
 /** What you know about where the placement is shown. Send whatever you have; nulls are left out. */
 public data class PlacementContext(
