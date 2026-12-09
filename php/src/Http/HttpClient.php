@@ -10,7 +10,9 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
 use Likyly\Exception\LikylyException;
 use Likyly\Exception\NetworkException;
+use Likyly\Exception\PausedException;
 use Likyly\Exception\TimeoutException;
+use Likyly\Resilience\CircuitBreaker;
 
 /**
  * The only place that talks HTTP. Every resource goes through request(): auth header, catalog
@@ -33,6 +35,9 @@ final class HttpClient
     /**
      * @param callable(float): void|null $sleep test hook
      * @param callable(): float|null $random test hook
+     * @param float|null $recommendTimeout time limit of a recommendation call, in seconds (default $timeout)
+     * @param float|null $eventTimeout time limit of a storefront event call, in seconds (default $timeout)
+     * @param CircuitBreaker|null $circuit shared by recommendations and events; null when turned off
      */
     public function __construct(
         private readonly ClientInterface $http,
@@ -44,6 +49,9 @@ final class HttpClient
         private readonly string $userAgent,
         ?callable $sleep = null,
         ?callable $random = null,
+        private readonly ?float $recommendTimeout = null,
+        private readonly ?float $eventTimeout = null,
+        private readonly ?CircuitBreaker $circuit = null,
     ) {
         $this->sleep = $sleep ?? static function (float $seconds): void {
             usleep((int) round($seconds * 1_000_000));
@@ -58,11 +66,45 @@ final class HttpClient
      *                         connection)? false for events without an eventId, where a blind retry could
      *                         record the event twice
      * @param array{timeout?: float, maxRetries?: int} $options per-call overrides
+     * @param 'recommend'|'event'|null $guard a call made while a page is built or shown (docs/RESILIENCE.md):
+     *                                        its own time limit, no automatic retry unless $options asks for
+     *                                        one, and the circuit breaker
      */
-    public function request(string $method, string $path, array $query = [], array|\stdClass|null $body = null, bool $idempotent = true, array $options = []): Response
+    public function request(string $method, string $path, array $query = [], array|\stdClass|null $body = null, bool $idempotent = true, array $options = [], ?string $guard = null): Response
     {
-        $maxRetries = $options['maxRetries'] ?? $this->maxRetries;
-        $timeout = $options['timeout'] ?? $this->timeout;
+        $circuit = $guard !== null ? $this->circuit : null;
+        if ($circuit !== null) {
+            $remaining = $circuit->remaining();
+            if ($remaining > 0) {
+                throw new PausedException(sprintf('LIKYLY did not answer a moment ago: calls resume in %ds', (int) ceil($remaining)));
+            }
+        }
+        try {
+            $response = $this->send($method, $path, $query, $body, $idempotent, $options, $guard);
+        } catch (\Throwable $error) {
+            $circuit?->recordFailure($error);
+            throw $error;
+        }
+        $circuit?->recordSuccess();
+
+        return $response;
+    }
+
+    /**
+     * @param array<string, scalar|null> $query
+     * @param array<string, mixed>|\stdClass|null $body
+     * @param array{timeout?: float, maxRetries?: int} $options
+     */
+    private function send(string $method, string $path, array $query, array|\stdClass|null $body, bool $idempotent, array $options, ?string $guard): Response
+    {
+        // A page never waits for a retry: guarded calls are sent once unless the call asks for more.
+        $maxRetries = $options['maxRetries'] ?? ($guard !== null ? 0 : $this->maxRetries);
+        // Counted from when each attempt is sent: time spent before it is not counted.
+        $timeout = $options['timeout'] ?? match ($guard) {
+            'recommend' => $this->recommendTimeout ?? $this->timeout,
+            'event' => $this->eventTimeout ?? $this->timeout,
+            default => $this->timeout,
+        };
         $attempt = 0;
         while (true) {
             try {

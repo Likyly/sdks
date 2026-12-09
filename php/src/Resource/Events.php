@@ -29,6 +29,10 @@ final class Events
     /**
      * Needs `itemId` and a `userId` and/or a `sessionId` (anonymous visitor).
      *
+     * Never holds a page up (docs/RESILIENCE.md): a 2 s time limit by default, no automatic retry unless
+     * `$options['maxRetries']` asks for one, and while the circuit breaker is open (LIKYLY failed moments
+     * ago) the event is skipped: PausedException at once, no request.
+     *
      * @param array<string, mixed>|null $properties price, currency, orderId, ... (keys are yours, never renamed)
      * @param string|\DateTimeInterface|null $occurredAt ISO 8601; defaults to the server's time
      * @param array{timeout?: float, maxRetries?: int} $options
@@ -47,7 +51,7 @@ final class Events
         array $options = [],
     ): EventResult {
         $body = self::wire($itemId, $userId, $sessionId, $recommendationId, $placement, $quantity, $occurredAt, $properties, $eventId);
-        $r = $this->http->request('POST', '/events/' . Support::encodeSegment(self::type($type)), body: $body, idempotent: $eventId !== null, options: $options);
+        $r = $this->http->request('POST', '/events/' . Support::encodeSegment(self::type($type)), body: $body, idempotent: $eventId !== null, options: $options, guard: 'event');
 
         return EventResult::fromWire($r->data);
     }
@@ -61,7 +65,7 @@ final class Events
     public function identify(string $userId, string $sessionId, array $options = []): IdentifyResult
     {
         $body = ['user_id' => Support::requireId($userId, 'userId'), 'session_id' => Support::requireId($sessionId, 'sessionId')];
-        $r = $this->http->request('POST', '/events/identify', body: $body, options: $options);
+        $r = $this->http->request('POST', '/events/identify', body: $body, options: $options, guard: 'event');
 
         return IdentifyResult::fromWire($r->data);
     }
@@ -93,7 +97,7 @@ final class Events
             );
             $allIdempotent = $allIdempotent && isset($e['eventId']);
         }
-        $r = $this->http->request('POST', '/events/batch', body: ['events' => $wire], idempotent: $allIdempotent, options: $options);
+        $r = $this->http->request('POST', '/events/batch', body: ['events' => $wire], idempotent: $allIdempotent, options: $options, guard: 'event');
 
         return new EventBatchResult((int) $r->data['received'], (int) $r->data['accepted'], (int) $r->data['duplicates']);
     }

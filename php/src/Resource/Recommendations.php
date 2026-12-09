@@ -46,7 +46,7 @@ final class Recommendations
             'count' => $limit,
             'debug' => $debug ? true : null,
         ]);
-        $r = $this->http->request('POST', '/getRec', body: $body === [] ? new \stdClass() : $body, options: $options);
+        $r = $this->http->request('POST', '/getRec', body: $body === [] ? new \stdClass() : $body, options: $options, guard: 'recommend');
 
         return RecommendationResponse::fromWire($r->data);
     }
@@ -128,6 +128,6 @@ final class Recommendations
         // response_format=object: always the same {recommendation_id, strategy, items} envelope
         $query = ['response_format' => 'object', 'placement' => $placement, 'session_id' => $sessionId] + $extra;
 
-        return RecommendationResponse::fromWire($this->http->request('GET', $path, $query, options: $options)->data);
+        return RecommendationResponse::fromWire($this->http->request('GET', $path, $query, options: $options, guard: 'recommend')->data);
     }
 }
