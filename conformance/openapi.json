@@ -2190,6 +2190,65 @@
         "title": "CacheStamp",
         "type": "object"
       },
+      "CatalogCharacteristic": {
+        "properties": {
+          "distinct": {
+            "description": "How many different values it takes.",
+            "title": "Distinct",
+            "type": "integer"
+          },
+          "examples": {
+            "description": "Its commonest values.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Examples",
+            "type": "array"
+          },
+          "filled": {
+            "description": "How many items have it.",
+            "title": "Filled",
+            "type": "integer"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why counting it would change little: 'unique' (hardly two items share a value), 'same' (they all have the same one), 'missing' (no item has it any more). Null: it tells items apart.",
+            "title": "Issue"
+          },
+          "kind": {
+            "description": "'text' (the same value or not), 'list' (the values in common) or 'number' (how close).",
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "A key of the items' `properties`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "weight": {
+            "description": "0: doesn't count. 0.5: counts a little. 1: counts. 3: counts as much as the texts, which weigh 3.",
+            "title": "Weight",
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "filled",
+          "distinct",
+          "examples",
+          "weight"
+        ],
+        "title": "CatalogCharacteristic",
+        "type": "object"
+      },
       "CatalogCreate": {
         "description": "A new, empty catalog - its connector or its first items fill it afterwards.",
         "properties": {
@@ -2293,6 +2352,19 @@
             "description": "The catalog's name as people read it (\"Chaussures de running\"), set in the console. Null: shown as `name`.",
             "title": "Label"
           },
+          "last_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a product of this catalog was last added or changed, whatever wrote it (a connector, a file, the API, the console). Null while it is empty.",
+            "title": "Last Updated At"
+          },
           "name": {
             "description": "The index name - the product_type / data_product_type used everywhere else in this API. Never changes.",
             "title": "Name",
@@ -2324,6 +2396,118 @@
           "label"
         ],
         "title": "CatalogRename",
+        "type": "object"
+      },
+      "CatalogSimilarity": {
+        "properties": {
+          "characteristics": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogCharacteristic"
+            },
+            "title": "Characteristics",
+            "type": "array"
+          },
+          "editable": {
+            "description": "Whether the plan lets this workspace choose (Pro).",
+            "title": "Editable",
+            "type": "boolean"
+          },
+          "item_count": {
+            "title": "Item Count",
+            "type": "integer"
+          },
+          "max_active": {
+            "title": "Max Active",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "editable",
+          "item_count",
+          "max_active",
+          "characteristics"
+        ],
+        "title": "CatalogSimilarity",
+        "type": "object"
+      },
+      "CatalogSimilarityPreview": {
+        "properties": {
+          "current": {
+            "description": "The most similar items as ranked today.",
+            "items": {
+              "$ref": "#/components/schemas/SimilarItemPreview"
+            },
+            "title": "Current",
+            "type": "array"
+          },
+          "tried": {
+            "description": "The most similar items with the weights sent. Nothing is saved.",
+            "items": {
+              "$ref": "#/components/schemas/SimilarItemPreview"
+            },
+            "title": "Tried",
+            "type": "array"
+          }
+        },
+        "required": [
+          "current",
+          "tried"
+        ],
+        "title": "CatalogSimilarityPreview",
+        "type": "object"
+      },
+      "CatalogSimilarityPreviewRequest": {
+        "properties": {
+          "item_id": {
+            "description": "The item to find similar ones for.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Item Id",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "{characteristic: 0, 0.5, 1 or 3} - the whole choice: one left out doesn't count.",
+            "examples": [
+              {
+                "aircraft": 3,
+                "difficulty": 1
+              }
+            ],
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights",
+          "item_id"
+        ],
+        "title": "CatalogSimilarityPreviewRequest",
+        "type": "object"
+      },
+      "CatalogSimilarityUpdate": {
+        "properties": {
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "{characteristic: 0, 0.5, 1 or 3} - the whole choice: one left out doesn't count.",
+            "examples": [
+              {
+                "aircraft": 3,
+                "difficulty": 1
+              }
+            ],
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights"
+        ],
+        "title": "CatalogSimilarityUpdate",
         "type": "object"
       },
       "CatalogStats": {
@@ -4490,6 +4674,54 @@
           "errors"
         ],
         "title": "ImportSummary",
+        "type": "object"
+      },
+      "IntegrationSeen": {
+        "properties": {
+          "agent": {
+            "description": "The SDK, plugin or tool: `typescript`, `php`, `wordpress`, `wizard`, `mcp`...",
+            "title": "Agent",
+            "type": "string"
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "agent",
+          "first_seen_at",
+          "last_seen_at"
+        ],
+        "title": "IntegrationSeen",
         "type": "object"
       },
       "Item": {
@@ -7224,6 +7456,11 @@
       },
       "RetentionCounts": {
         "properties": {
+          "audits": {
+            "description": "Site audits (www.likyly.com/audit) whose last contact is older than the retention period",
+            "title": "Audits",
+            "type": "integer"
+          },
           "interactions": {
             "description": "Events older than the retention period",
             "title": "Interactions",
@@ -7243,13 +7480,25 @@
         "required": [
           "interactions",
           "recommendations",
-          "users"
+          "users",
+          "audits"
         ],
         "title": "RetentionCounts",
         "type": "object"
       },
       "RetentionRun": {
         "properties": {
+          "audits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audits"
+          },
           "error": {
             "anyOf": [
               {
@@ -7566,6 +7815,50 @@
         "title": "ShopifyLinkRequest",
         "type": "object"
       },
+      "SimilarItemPreview": {
+        "properties": {
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "item_id": {
+            "title": "Item Id",
+            "type": "string"
+          },
+          "shared": {
+            "description": "The characteristics counted that it has in common with the item.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "item_id",
+          "shared"
+        ],
+        "title": "SimilarItemPreview",
+        "type": "object"
+      },
       "SimilarUser": {
         "properties": {
           "name": {
@@ -7618,6 +7911,31 @@
           "user_id"
         ],
         "title": "SimilarUserPublic",
+        "type": "object"
+      },
+      "SiteConnectionStatus": {
+        "description": "Which sites and tools call LIKYLY for this workspace - what \"Connexion au site\" shows.",
+        "properties": {
+          "integrations": {
+            "items": {
+              "$ref": "#/components/schemas/IntegrationSeen"
+            },
+            "title": "Integrations",
+            "type": "array"
+          },
+          "sites": {
+            "items": {
+              "$ref": "#/components/schemas/SiteSeen"
+            },
+            "title": "Sites",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sites",
+          "integrations"
+        ],
+        "title": "SiteConnectionStatus",
         "type": "object"
       },
       "SitePublicKey": {
@@ -7777,6 +8095,99 @@
         "title": "SitePublicKeyCreated",
         "type": "object"
       },
+      "SiteSeen": {
+        "properties": {
+          "development": {
+            "description": "localhost, a .local / .test host, a tunnel: a developer's copy, not the live site.",
+            "title": "Development",
+            "type": "boolean"
+          },
+          "first_seen_at": {
+            "format": "date-time",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "origin": {
+            "description": "Scheme, host and port of a page that called LIKYLY with this workspace's keys.",
+            "title": "Origin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin",
+          "first_seen_at",
+          "last_seen_at",
+          "development"
+        ],
+        "title": "SiteSeen",
+        "type": "object"
+      },
+      "SourceField": {
+        "properties": {
+          "example": {
+            "description": "Its value in one of the source's first items, shortened.",
+            "title": "Example",
+            "type": "string"
+          },
+          "path": {
+            "description": "What a mapping names, e.g. 'title.fr' or 'variants[0].price'.",
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "example"
+        ],
+        "title": "SourceField",
+        "type": "object"
+      },
+      "SourceFieldsOut": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the source couldn't be read, when it couldn't.",
+            "title": "Error"
+          },
+          "fields": {
+            "description": "The fields found in the source's first items.",
+            "items": {
+              "$ref": "#/components/schemas/SourceField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "mapping": {
+            "additionalProperties": true,
+            "description": "The mapping in force, the connector's defaults included.",
+            "title": "Mapping",
+            "type": "object"
+          },
+          "readable": {
+            "description": "False for a push source (webhook, WooCommerce): LIKYLY has nothing to read.",
+            "title": "Readable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mapping",
+          "readable"
+        ],
+        "title": "SourceFieldsOut",
+        "type": "object"
+      },
       "SourceTypeOut": {
         "properties": {
           "description": {
@@ -7873,8 +8284,71 @@
         "title": "StrategyPerformance",
         "type": "object"
       },
+      "SyncChange": {
+        "description": "One product a sync run changed. Unchanged products leave no entry.",
+        "properties": {
+          "action": {
+            "description": "`added`, `updated`, `removed` or `rejected`.",
+            "title": "Action",
+            "type": "string"
+          },
+          "external_id": {
+            "description": "Your own item id.",
+            "title": "External Id",
+            "type": "string"
+          },
+          "fields": {
+            "description": "`updated`: the fields that changed (`title`, `description`, `price`, `stock`, or a property's own key).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`rejected`: why the catalog refused it.",
+            "title": "Message"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "external_id",
+          "action"
+        ],
+        "title": "SyncChange",
+        "type": "object"
+      },
       "SyncRun": {
         "properties": {
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SyncRunChangeCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The breakdown of the run's change log - null for a run from before the log existed (2026-12-12)."
+          },
           "data_source_id": {
             "title": "Data Source Id",
             "type": "integer"
@@ -7948,6 +8422,32 @@
           "items_failed"
         ],
         "title": "SyncRun",
+        "type": "object"
+      },
+      "SyncRunChangeCounts": {
+        "properties": {
+          "added": {
+            "default": 0,
+            "title": "Added",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "removed": {
+            "default": 0,
+            "title": "Removed",
+            "type": "integer"
+          },
+          "updated": {
+            "default": 0,
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "title": "SyncRunChangeCounts",
         "type": "object"
       },
       "SyncTriggerRequest": {
@@ -12365,6 +12865,236 @@
         ]
       }
     },
+    "/clients/me/data-sources/{data_source_id}/field-mapping": {
+      "put": {
+        "description": "Pro plan (403 on Free). The whole mapping is replaced: the product's own fields (title,\ndescription, price...) and its characteristics (`attributes`, 50 at most). It applies to every\nproduct at the next sync, or the next push. The field that identifies a product can't change\nhere - every product would be created a second time.",
+        "operationId": "save_my_field_mapping",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "data_source_id",
+            "required": true,
+            "schema": {
+              "title": "Data Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldMappingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The public key can't do this (secret key required), or a plan limit was reached."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Choose what LIKYLY reads in the products",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
+    "/clients/me/data-sources/{data_source_id}/fields": {
+      "get": {
+        "description": "The mapping in force and, for a source LIKYLY reads, the fields its first items carry right\nnow with an example each - the choices offered by the console's connector settings. The source\nis read on the spot; when it doesn't answer, `fields` is empty and `error` says why.",
+        "operationId": "get_my_data_source_fields",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "data_source_id",
+            "required": true,
+            "schema": {
+              "title": "Data Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFieldsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "What LIKYLY reads, and can read, in a source",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
     "/clients/me/data-sources/{data_source_id}/push-secret/rotate": {
       "post": {
         "description": "Supabase-session-gated mirror of POST /data-sources/{id}/push-secret/rotate - push\nsources (webhook, woocommerce) only. The new secret is returned once; the old one stops\nworking immediately.",
@@ -12701,6 +13431,124 @@
           }
         ],
         "summary": "Recent sync runs",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
+    "/clients/me/data-sources/{data_source_id}/syncs/{run_id}/changes": {
+      "get": {
+        "description": "The change log of one sync run: each product it added, updated (with the fields that\nchanged), removed or rejected (with why). Unchanged products leave no entry. At most 500\nentries per run (its counts stay exact), kept 90 days; empty for a run from before the log\nexisted (2026-12-12).",
+        "operationId": "list_my_sync_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "data_source_id",
+            "required": true,
+            "schema": {
+              "title": "Data Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SyncChange"
+                  },
+                  "title": "Response List My Sync Changes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "What a sync changed",
         "tags": [
           "selfServiceClient"
         ]
@@ -14945,6 +15793,374 @@
         ]
       }
     },
+    "/clients/me/indexes/{index_name}/similarity": {
+      "get": {
+        "description": "The characteristics of the catalog's items, each with how much it counts when LIKYLY looks\nfor items that are alike. The texts (title, description, category) always count.",
+        "operationId": "get_my_index_similarity",
+        "parameters": [
+          {
+            "description": "An index's name, as GET /clients/me/indexes lists it.",
+            "in": "path",
+            "name": "index_name",
+            "required": true,
+            "schema": {
+              "description": "An index's name, as GET /clients/me/indexes lists it.",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$",
+              "title": "Index Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSimilarity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "What counts in a catalog's similarity",
+        "tags": [
+          "selfServiceClient"
+        ]
+      },
+      "put": {
+        "description": "Pro plan (403 on Free), 10 characteristics at most. Applies at once to the recommendations\nthat rank items by likeness (similar content, session, hybrid) - not to the trained model,\nwhich learns from what visitors do.",
+        "operationId": "save_my_index_similarity",
+        "parameters": [
+          {
+            "description": "An index's name, as GET /clients/me/indexes lists it.",
+            "in": "path",
+            "name": "index_name",
+            "required": true,
+            "schema": {
+              "description": "An index's name, as GET /clients/me/indexes lists it.",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$",
+              "title": "Index Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSimilarityUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSimilarity"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The public key can't do this (secret key required), or a plan limit was reached."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Choose what counts in a catalog's similarity",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
+    "/clients/me/indexes/{index_name}/similarity/preview": {
+      "post": {
+        "description": "The items most like one of the catalog, as ranked today and with the weights sent. Saves\nnothing and records nothing. A placement adds its own rules on top (sales, filters, the\ntrained model).",
+        "operationId": "preview_my_index_similarity",
+        "parameters": [
+          {
+            "description": "An index's name, as GET /clients/me/indexes lists it.",
+            "in": "path",
+            "name": "index_name",
+            "required": true,
+            "schema": {
+              "description": "An index's name, as GET /clients/me/indexes lists it.",
+              "maxLength": 64,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_-]+$",
+              "title": "Index Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatalogSimilarityPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSimilarityPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The public key can't do this (secret key required), or a plan limit was reached."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed - `detail` lists the offending fields."
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Try what counts in a catalog's similarity",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
     "/clients/me/integrations/shopify/connect": {
       "post": {
         "description": "The merchant, signed in on likyly.com, approves the connection the LIKYLY app for Shopify\nstarted (its link carries the shop and a one-time `state`). The app then finishes it on its\nown (POST /integrations/shopify/claim): no key to copy.",
@@ -16954,6 +18170,102 @@
         ]
       }
     },
+    "/clients/me/site-connection": {
+      "get": {
+        "description": "Is the site connected? The sites seen calling LIKYLY with this workspace's keys (the\nOrigin of browser calls: scheme, host and port only) and the SDKs, plugins and tools seen\ncalling it (their User-Agent), each with when it was first and last seen - recorded at most\nevery 10 minutes.",
+        "operationId": "get_my_site_connection",
+        "parameters": [
+          {
+            "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+            "in": "header",
+            "name": "X-Workspace-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which of this account's workspaces this call is about. Omitted: the primary (oldest) one.",
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteConnectionStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or revoked `X-API-Key`."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The referenced resource does not exist for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded at the API gateway - retry shortly."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Sites and tools calling LIKYLY",
+        "tags": [
+          "selfServiceClient"
+        ]
+      }
+    },
     "/clients/me/upgrade-request": {
       "post": {
         "description": "There is no online payment yet: this is how a workspace asks for the Pro plan. The answers are\nstored, then emailed to the team (contact@likyly.com) with the workspace's plan and current\nusage attached - the email goes out in the background, so a mail problem never fails the request.\nA few requests per day per workspace, no more.",
@@ -18666,6 +19978,98 @@
           }
         ],
         "summary": "Recent sync runs",
+        "tags": [
+          "data-sources"
+        ],
+        "x-required-key": "scope:sources:read"
+      }
+    },
+    "/data-sources/{data_source_id}/syncs/{run_id}/changes": {
+      "get": {
+        "description": "The change log of one sync run: each product added, updated (with the fields that\nchanged), removed or rejected. At most 500 entries per run, kept 90 days.",
+        "operationId": "list_sync_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "data_source_id",
+            "required": true,
+            "schema": {
+              "title": "Data Source Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SyncChange"
+                  },
+                  "title": "Response List Sync Changes",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing or invalid X-API-Key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The key presented doesn't carry the scope this endpoint requires."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No such data source for this account."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "The request is malformed, or the referenced source type/config is invalid."
+          }
+        },
+        "security": [
+          {
+            "APIKeyHeader": []
+          }
+        ],
+        "summary": "What a sync changed",
         "tags": [
           "data-sources"
         ],
