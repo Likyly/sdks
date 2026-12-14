@@ -18,7 +18,7 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
 
   server.tool(
     "get_recommendation_performance",
-    "How the account's recommendations performed over a window: blocks served, products seen (impressions), products clicked, CTR, and per placement the same figures with the purchases and revenue attributed to it (a purchase counts when it carries the recommendation_id it came from). Also the day-by-day trend and the attributed revenue, on every plan (a plan without them reports that part as not included). Revenue is the sum of price x quantity of those purchases, in `currency`: the one the site's purchase events send, or null when they send none or several (LIKYLY converts nothing). The answer says which window and plan were actually used. Read-only.",
+    "How the account's recommendations performed over a window: blocks served, products seen (impressions), products clicked, CTR, and per placement the same figures with the purchases and revenue attributed to it (a purchase counts when it carries the recommendation_id it came from). Also the day-by-day trend and the attributed revenue when the account's plan includes them; otherwise that part is reported as not included. Revenue is the sum of price x quantity of those purchases, in `currency`: the one the site's purchase events send, or null when they send none or several (LIKYLY converts nothing). The answer says which window and plan were actually used. Read-only.",
     window,
     async ({ start, end }) => {
       const query = { start, end };
@@ -35,7 +35,7 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
 
   server.tool(
     "get_top_recommended_items",
-    "The products recommendations worked best on over a window: for each one, how many recommendation responses included it, then its impressions, clicks, CTR, purchases and revenue from those recommendations, ordered by clicks then purchases, with its title from the catalog. Revenue is in `currency`: the one the site's purchase events send, or null when they send none or several (LIKYLY converts nothing). Every plan (Free: the last 30 days, Pro: 90). Read-only.",
+    "The products recommendations worked best on over a window: for each one, how many recommendation responses included it, then its impressions, clicks, CTR, purchases and revenue from those recommendations, ordered by clicks then purchases, with its title from the catalog. Revenue is in `currency`: the one the site's purchase events send, or null when they send none or several (LIKYLY converts nothing). What the account's plan doesn't include is reported as such. Read-only.",
     { ...window, limit: z.number().int().min(1).max(50).default(10) },
     async ({ start, end, limit }) => jsonResult(await client.analytics("items", { start, end, limit })),
   );
