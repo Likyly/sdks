@@ -1,7 +1,9 @@
 # The SDK tests use a fake key, "sk_test_conformance", that looks like a Stripe key to gitleaks.
+# mcp/deploy/compose.yaml holds the PostHog project token (phc_...): public by design, PostHog's own
+# snippet ships it to every browser. PostHog's secret keys (phx_..., phs_...) are still reported.
 [extend]
 useDefault = true
 
 [allowlist]
-description = "Fake keys used by the SDK test suites"
-regexes = ['''sk_test_conformance''']
+description = "Fake keys used by the SDK test suites, and PostHog's public project token"
+regexes = ['''sk_test_conformance''', '''phc_[A-Za-z0-9]{30,}''']
