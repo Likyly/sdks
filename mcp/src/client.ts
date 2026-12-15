@@ -119,7 +119,7 @@ export class LikylyClient {
     return this.request("DELETE", `/data-sources/${dataSourceId}`);
   }
 
-  /** Push-mode sources (webhook, woocommerce): authenticated by the source's push secret. */
+  /** Push-mode sources (webhook, woocommerce, prestashop): authenticated by the source's push secret. */
   async pushItems(dataSourceId: number, pushSecret: string, items: Record<string, unknown>[], deletedIds: string[] = []) {
     return this.request("POST", `/data-sources/${dataSourceId}/push`, {
       body: { items, deleted_ids: deletedIds },

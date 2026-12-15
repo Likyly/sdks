@@ -27,7 +27,7 @@ export function createLikylyAdminTools(server: McpServer, client: LikylyClient, 
 
   server.tool(
     "list_source_types",
-    "Lists every catalog source type LIKYLY can connect to (csv_upload, csv_url, json_url, rest_api, shopify, magento, woocommerce, webhook). Each entry says whether it needs credentials, whether it supports incremental sync, and which `config`/`credentials` it expects. Read-only.",
+    "Lists every catalog source type LIKYLY can connect to (csv_upload, csv_url, json_url, rest_api, shopify, magento, woocommerce, prestashop, webhook). Each entry says whether it needs credentials, whether it supports incremental sync, and which `config`/`credentials` it expects. Read-only.",
     {},
     async () => textResult(await client.listSourceTypes()),
   );
@@ -39,7 +39,7 @@ export function createLikylyAdminTools(server: McpServer, client: LikylyClient, 
       name: z.string().min(1).max(200),
       type: chat
         ? z.enum(CHAT_SOURCE_TYPES).describe("The source type's id: csv_url, json_url or rest_api (the types that need no secret).")
-        : z.string().describe("The source type's id (csv_upload, csv_url, json_url, rest_api, shopify, magento, woocommerce, webhook)."),
+        : z.string().describe("The source type's id (csv_upload, csv_url, json_url, rest_api, shopify, magento, woocommerce, prestashop, webhook)."),
       product_type: z.string().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/).describe("The catalog namespace this source writes into."),
       config: z.record(z.unknown()).optional(),
       ...(chat ? {} : { credentials: z.record(z.unknown()).optional().describe("Secrets - access tokens, API keys. Encrypted at rest.") }),
@@ -122,7 +122,7 @@ export function createLikylyAdminTools(server: McpServer, client: LikylyClient, 
 
   server.tool(
     "sync_data_source",
-    "Starts a sync of a source now, as a background job: it returns almost immediately with the run's status, not its outcome. `mode` defaults to incremental (falls back to full automatically when the source doesn't support incremental); mode:'full' suits a first sync or a re-baseline. Writes items into the catalog the live recommendations use. Does not apply to push-mode sources (woocommerce, webhook), which update whenever the upstream system pushes. A 429 means the plan's sync limit is reached.",
+    "Starts a sync of a source now, as a background job: it returns almost immediately with the run's status, not its outcome. `mode` defaults to incremental (falls back to full automatically when the source doesn't support incremental); mode:'full' suits a first sync or a re-baseline. Writes items into the catalog the live recommendations use. Does not apply to push-mode sources (woocommerce, prestashop, webhook), which update whenever the upstream system pushes. A 429 means the plan's sync limit is reached.",
     { data_source_id: dataSourceId, mode: z.enum(["full", "incremental"]).default("incremental") },
     async ({ data_source_id, mode }) => textResult(await client.syncDataSource(data_source_id, mode)),
   );
@@ -172,7 +172,7 @@ export function createLikylyAdminTools(server: McpServer, client: LikylyClient, 
 const CHAT_SOURCE_TYPES = ["csv_url", "json_url", "rest_api"] as const;
 
 const CREATE_SOURCE_FULL =
-    "Registers a new catalog source for this account and saves its configuration; it fetches and imports nothing yet. `type` is a source type id (e.g. 'shopify', 'rest_api', 'csv_url'). `product_type` is the catalog namespace it writes into: an existing one, or a new name to start a new catalog. `config` holds non-secret settings (e.g. {base_url, items_path} for rest_api, {shop_domain} for shopify). `credentials` holds secrets, encrypted at rest and never returned: for shopify {access_token: 'shpat_...'} of a legacy custom app, or {client_id, client_secret} of a Dev Dashboard app installed on the store with read_products (the only kind new stores can create; LIKYLY renews its 24 h tokens); for magento {store_url} and an Integration's {consumer_key, consumer_secret, access_token, access_token_secret}. Shopify and Magento credentials are not meant to be collected in a conversation: `npx @likyly/wizard shopify` / `npx @likyly/wizard magento` sends them to LIKYLY directly. Without `sync_mode` the type's default applies. A push-mode type (woocommerce, webhook) returns a one-time `push_secret` for the upstream system's webhook; it cannot be retrieved again. A source beyond the plan's limit (the Free plan allows one) is refused with a 403 'plan limit reached'.";
+    "Registers a new catalog source for this account and saves its configuration; it fetches and imports nothing yet. `type` is a source type id (e.g. 'shopify', 'rest_api', 'csv_url'). `product_type` is the catalog namespace it writes into: an existing one, or a new name to start a new catalog. `config` holds non-secret settings (e.g. {base_url, items_path} for rest_api, {shop_domain} for shopify). `credentials` holds secrets, encrypted at rest and never returned: for shopify {access_token: 'shpat_...'} of a legacy custom app, or {client_id, client_secret} of a Dev Dashboard app installed on the store with read_products (the only kind new stores can create; LIKYLY renews its 24 h tokens); for magento {store_url} and an Integration's {consumer_key, consumer_secret, access_token, access_token_secret}. Shopify and Magento credentials are not meant to be collected in a conversation: `npx @likyly/wizard shopify` / `npx @likyly/wizard magento` sends them to LIKYLY directly. Without `sync_mode` the type's default applies. A push-mode type (woocommerce, prestashop, webhook) returns a one-time `push_secret` for the upstream system's webhook; it cannot be retrieved again. A source beyond the plan's limit (the Free plan allows one) is refused with a 403 'plan limit reached'.";
 
 const CREATE_SOURCE_CHAT =
     "Registers a new catalog source for this account and saves its configuration; it fetches and imports nothing yet. `type` is csv_url, json_url or rest_api: the types that need no secret. `product_type` is the catalog namespace it writes into: an existing one, or a new name to start a new catalog. `config` holds the source's settings (e.g. {url} for csv_url, {base_url, items_path} for rest_api). Takes no credentials: a source that needs a key, a token or a password (Shopify, Magento, an API behind authentication) is connected with `npx @likyly/wizard` or in the LIKYLY console, which send the secrets to LIKYLY directly. Without `sync_mode` the type's default applies. A source beyond the plan's limit (the Free plan allows one) is refused with a 403 'plan limit reached'.";
