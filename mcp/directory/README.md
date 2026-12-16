@@ -1,7 +1,7 @@
 # LIKYLY dans les annuaires de Claude et de ChatGPT : dossier de soumission
 
 Un seul serveur pour les deux : `https://mcp.likyly.com` (MCP distant, OAuth : les comptes LIKYLY sur Supabase Auth,
-inscription automatique des clients, PKCE). Les assistants connectés par OAuth ont les 29 outils « chat » :
+inscription automatique des clients, PKCE). Les assistants connectés par OAuth ont les 30 outils « chat » :
 catalogues (import compris), emplacements, intégration, vérifications, statistiques, modèle (pas les recommandations
 ni les événements, pas les clés secrètes, pas la facturation ; aucun secret ne passe par la conversation : les
 sources créées en chat sont csv_url, json_url ou rest_api sans clé, sans champ `credentials` ni envoi de produits par

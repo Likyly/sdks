@@ -174,6 +174,13 @@ test("OAuth token: chat tools with titles and annotations, token forwarded to th
   const search = await (await rpc("tools/call", { name: "search_catalog_items", arguments: { product_type: "books", search: "solitude" } }, { Authorization: `Bearer ${jwt}` })).json();
   assert.ok(!search.result.isError, JSON.stringify(search));
   assert.match(apiCalls.at(-1).url, /^\/items\?.*data_product_type=books.*search=solitude/);
+
+  assert.ok(names.includes("get_performance_report"));
+  assert.equal(list.result.tools.find((t) => t.name === "get_performance_report").annotations.readOnlyHint, true);
+  const report = await (await rpc("tools/call", { name: "get_performance_report", arguments: { catalog: "movies", language: "fr" } }, { Authorization: `Bearer ${jwt}` })).json();
+  assert.ok(!report.result.isError, JSON.stringify(report));
+  assert.match(apiCalls.at(-1).url, /^\/analytics\/report\?.*catalog=movies.*lang=fr/);
+  assert.equal(apiCalls.at(-1).key, jwt);
 });
 
 test("LIKYLY key: every tool, forwarded as is", async () => {

@@ -166,6 +166,11 @@ export class LikylyClient {
     return this.request("GET", `/analytics/${part}`, { query });
   }
 
+  /** The performance report, per catalog, with its signed PDF link (GET /analytics/report). */
+  async report(query: Query = {}) {
+    return this.request("GET", "/analytics/report", { query });
+  }
+
   /** Items of a catalog whose title or description contains `search` (GET /items). */
   async searchCatalogItems(productType: string, search: string | undefined, limit: number) {
     return this.request("GET", "/items", { query: { data_product_type: productType, search, limit } });

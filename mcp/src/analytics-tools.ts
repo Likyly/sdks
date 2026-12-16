@@ -4,8 +4,8 @@ import type { LikylyClient } from "./client.js";
 
 // What the recommendations actually did on the merchant's site: blocks served, products seen and
 // clicked, purchases and revenue attributed to them - overall, per placement, per product - and
-// the plan with its usage. The same figures as the LIKYLY console's Performance page and the
-// /likyly-impact command. Read-only.
+// the plan with its usage, and the whole as a report with a PDF link. The same figures as the
+// LIKYLY console's Performance page and the /likyly-impact command. Read-only.
 export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClient): void {
   function jsonResult(data: unknown) {
     return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -38,6 +38,17 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
     "The products recommendations worked best on over a window: for each one, how many recommendation responses included it, then its impressions, clicks, CTR, purchases and revenue from those recommendations, ordered by clicks then purchases, with its title from the catalog. Revenue is in `currency`: the one the site's purchase events send, or null when they send none or several (LIKYLY converts nothing). What the account's plan doesn't include is reported as such. Read-only.",
     { ...window, limit: z.number().int().min(1).max(50).default(10) },
     async ({ start, end, limit }) => jsonResult(await client.analytics("items", { start, end, limit })),
+  );
+
+  server.tool(
+    "get_performance_report",
+    "A performance report on the account's recommendations over a window, for every catalog (one section each: a shop, a streaming site, a magazine...) or for one catalog: products seen, clicks and click-through rate per catalog, per block (placement) and for each catalog's five most clicked items, then the purchases and revenue attributed to recommendations where there are some. Also `pdf_url`: the same report as an A4 PDF, in French or English, that opens without signing in until `pdf_expires_at` (7 days) - a link to open, download or paste into an email (LIKYLY sends no email itself). Anyone holding the link can read the report. Read-only.",
+    {
+      ...window,
+      catalog: z.string().max(120).optional().describe("One catalog's name (a placement's product_type). Omit for every catalog of the account."),
+      language: z.enum(["fr", "en"]).default("en").describe("Language of the PDF: the user's (fr or en)."),
+    },
+    async ({ start, end, catalog, language }) => jsonResult(await client.report({ start, end, catalog, lang: language })),
   );
 
   server.tool(

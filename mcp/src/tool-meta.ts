@@ -68,6 +68,7 @@ export const TOOL_META: Record<string, Meta> = {
   // Analytics
   get_recommendation_performance: { title: "Recommendation performance", ...READ },
   get_top_recommended_items: { title: "Top recommended products", ...READ },
+  get_performance_report: { title: "Performance report (PDF)", ...READ },
   get_plan_and_usage: { title: "Plan and usage", ...READ },
 };
 
