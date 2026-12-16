@@ -111,6 +111,22 @@ test("no token: 401 with the resource metadata", async () => {
   assert.match(root.headers.get("www-authenticate"), /resource_metadata="https:\/\/mcp\.example\.test\/\.well-known\/oauth-protected-resource"$/);
 });
 
+test("every answer carries the security headers, the CORS preflight and the redirect included", async () => {
+  const answers = [
+    await rpc("tools/list"),
+    await fetch(`http://127.0.0.1:${MCP_PORT}/health`),
+    await fetch(`http://127.0.0.1:${MCP_PORT}/`, { method: "OPTIONS" }),
+    await fetch(`http://127.0.0.1:${MCP_PORT}/`, { headers: { Accept: "text/html" }, redirect: "manual" }),
+  ];
+  for (const res of answers) {
+    assert.equal(res.headers.get("content-security-policy"), "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(res.headers.get("x-frame-options"), "DENY");
+    assert.equal(res.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(res.headers.get("strict-transport-security"), "max-age=31536000");
+  }
+});
+
 test("forged, expired, foreign or client-less tokens are refused", async () => {
   for (const bad of [
     await token({}, otherKey),

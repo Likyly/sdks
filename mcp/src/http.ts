@@ -76,6 +76,17 @@ function setCors(res: ServerResponse) {
   res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate");
 }
 
+// This server answers JSON, two icons and a redirect: no page, nothing to run, nothing to frame.
+// A closed policy on every answer, so a response opened in a browser can't load or run
+// anything, be framed, or be read as another type.
+function setSecurityHeaders(res: ServerResponse) {
+  res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Strict-Transport-Security", "max-age=31536000");
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   res.writeHead(status, { "Content-Type": "application/json", ...headers });
   res.end(JSON.stringify(body));
@@ -154,6 +165,7 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 
 const server = createServer(async (req, res) => {
   setCors(res);
+  setSecurityHeaders(res);
   const path = (req.url ?? "/").split("?")[0].replace(/(.)\/+$/, "$1");
 
   if (req.method === "OPTIONS") {
