@@ -131,7 +131,7 @@ architecture, source types and config shapes):
 | `get_sync_status` | `GET /data-sources/{id}/syncs` |
 | `list_data_sources` | `GET /data-sources` |
 | `get_catalog_stats` | `GET /data-sources/{id}/stats` |
-| `update_data_source` | `PATCH /data-sources/{id}` - fix an outdated source rather than create another (Free: one source) |
+| `update_data_source` | `PATCH /data-sources/{id}` - fix an outdated source rather than create another (one source per catalog) |
 | `delete_data_source` | `DELETE /data-sources/{id}` - items already imported stay |
 | `push_items` | `POST /data-sources/{id}/push` (with the source's `X-Push-Secret`) - load a catalog LIKYLY cannot reach (localhost, VPN): the agent reads the products from the project and pushes them |
 | `rotate_push_secret` | `POST /data-sources/{id}/push-secret/rotate` |

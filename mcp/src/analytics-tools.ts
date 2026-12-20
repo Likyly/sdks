@@ -12,7 +12,7 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
   }
 
   const window = {
-    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("First day (YYYY-MM-DD). Default: 30 days ago, clamped to the plan (Free: 30 days, Pro: 90)."),
+    start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("First day (YYYY-MM-DD). Default: 30 days ago, clamped to the plan (Basic: 30 days, Pro: 90, Pro Max: 365)."),
     end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day (YYYY-MM-DD). Default: today."),
   };
 
@@ -53,7 +53,7 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
 
   server.tool(
     "get_plan_and_usage",
-    "The account's plan, what it allows (orders per month - what sets Free and Pro apart -, catalogs, data sources, syncs and trainings per day, analytics window; every plan takes the whole catalog) and the current usage next to each limit, orders this month included, with the Free and Pro plans side by side. Read-only.",
+    "The account's plan, what it allows (products - what sets Basic, Pro and Pro Max apart -, catalogs, data sources, syncs and trainings per day, orders per month, analytics window) and the current usage next to each limit, orders this month included, with the three plans side by side. Read-only.",
     {},
     async () => jsonResult(await client.analytics("plan")),
   );
