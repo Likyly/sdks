@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.0](https://github.com/Likyly/sdks/compare/mcp-v0.14.0...mcp-v0.15.0) (2026-12-20)
+
+
+### Features
+
+* **mcp:** get_performance_report - a report on the recommendations per catalog (or one catalog): products seen, clicks, click-through rate per catalog, per block and for the five most clicked items, then attributed purchases where there are some, with pdf_url, the same report as an A4 PDF (French or English) that opens without signing in for 7 days, to open or paste into an email. Read-only, in the chat tools too (GET /analytics/report) ([1024a22](https://github.com/Likyly/sdks/commit/1024a22bdf9eea02288c765f1d3a8281e6626372))
+
+
+### Bug Fixes
+
+* **mcp:** plan descriptions follow the new offers - Basic, Pro and Pro Max, set apart by their number of products ([c89984e](https://github.com/Likyly/sdks/commit/c89984e72679bdf3f2dbd175c1086b44bc06fb81))
+* **mcp:** security headers on every answer of the hosted server - a closed Content-Security-Policy (default-src 'none', frame-ancestors 'none'), nosniff, X-Frame-Options DENY, Referrer-Policy no-referrer and HSTS: it only answers JSON, two icons and a redirect ([5d491c6](https://github.com/Likyly/sdks/commit/5d491c603842093d3a5fbfe352c787b92106bfb3))
+* **mcp:** the PrestaShop catalog source type is listed in the tool descriptions (list_source_types, create_data_source, trigger_sync) ([0b924b0](https://github.com/Likyly/sdks/commit/0b924b051f30d08d07420f9f2ce74c8a436da6d4))
+
 ## [0.14.0](https://github.com/Likyly/sdks/compare/mcp-v0.13.0...mcp-v0.14.0) (2026-12-14)
 
 
