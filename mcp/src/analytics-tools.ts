@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { LikylyClient } from "./client.js";
+import { LikylyApiError, type LikylyClient } from "./client.js";
 
 // What the recommendations actually did on the merchant's site: blocks served, products seen and
 // clicked, purchases and revenue attributed to them - overall, per placement, per product - and
@@ -27,7 +27,9 @@ export function createLikylyAnalyticsTools(server: McpServer, client: LikylyClie
       try {
         detail = await client.analytics("detail", query);
       } catch (error) {
-        detail = { not_included: String(error instanceof Error ? error.message : error) };
+        // Only a 403 means the plan leaves it out; anything else is a real failure, not a plan limit.
+        if (!(error instanceof LikylyApiError) || error.status !== 403) throw error;
+        detail = { not_included: error.message };
       }
       return jsonResult({ summary, by_placement: placements, detail });
     },

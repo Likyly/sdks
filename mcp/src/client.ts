@@ -19,6 +19,25 @@ export interface LikylyClientOptions {
 
 type Query = Record<string, string | number | boolean | undefined | null>;
 
+/** An answer of the LIKYLY API that is not a success. */
+export class LikylyApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, detail: string) {
+    super(`LIKYLY API error (${status}): ${detail}`);
+    this.name = "LikylyApiError";
+    this.status = status;
+  }
+}
+
+// The API gateway limits bursts (20 requests a second per account): an assistant that asks for a
+// month day by day, all at once, goes over it. The gateway then answers 429 with an HTML page and
+// the API never saw the request, so sending it again is safe, writes included. A 429 from the API
+// itself (a plan limit) is JSON and is never retried. Waits are spread at random, about 10 s in all
+// at most.
+const BURST_RETRIES = 4;
+const BURST_BASE_DELAY_MS = 600;
+
 export class LikylyClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
@@ -268,23 +287,41 @@ export class LikylyClient {
     const headers: Record<string, string> = { "X-API-Key": this.apiKey, "User-Agent": USER_AGENT, ...opts.headers };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
 
-    const response = await fetch(url.toString(), {
-      method,
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
+    const init = { method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined };
 
-    const text = await response.text();
-    const data = text ? JSON.parse(text) : null;
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(url.toString(), init);
+      const text = await response.text();
+      let data: unknown = null;
+      let isJson = true;
+      try {
+        data = text ? JSON.parse(text) : null;
+      } catch {
+        isJson = false; // the gateway's own HTML page, not the API's answer
+      }
 
-    if (!response.ok) {
-      const detail =
-        data && typeof data === "object" && "detail" in data
-          ? String((data as Record<string, unknown>).detail)
-          : response.statusText;
-      throw new Error(`LIKYLY API error (${response.status}): ${detail}`);
+      if (!isJson && response.status === 429 && attempt < BURST_RETRIES) {
+        await new Promise((resolve) => setTimeout(resolve, BURST_BASE_DELAY_MS * 2 ** attempt * (0.5 + Math.random() / 2)));
+        continue;
+      }
+      if (!isJson) {
+        throw new LikylyApiError(
+          response.status,
+          response.status === 429
+            ? "too many requests at the same time. This is not a plan limit: wait a few seconds, then make fewer calls at once."
+            : response.ok
+              ? "the answer is not valid JSON."
+              : "the API is temporarily unavailable. Try again in a minute.",
+        );
+      }
+      if (!response.ok) {
+        const detail =
+          data && typeof data === "object" && "detail" in data
+            ? String((data as Record<string, unknown>).detail)
+            : response.statusText;
+        throw new LikylyApiError(response.status, detail);
+      }
+      return data;
     }
-
-    return data;
   }
 }
