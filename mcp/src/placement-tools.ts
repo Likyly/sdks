@@ -55,7 +55,7 @@ export function createLikylyPlacementTools(server: McpServer, client: LikylyClie
     closest_color: z.boolean().optional().describe("With one_per_group: each model shown in its variant whose colour is closest to the current item's (a hex code or a colour name in English, French, Spanish, Italian or German)."),
     color_attribute: z.string().optional().describe("The item property holding the colour - default 'color' (color_hex is read too)."),
   });
-  const context = z.record(z.unknown()).describe(
+  const context = z.record(z.string(), z.unknown()).describe(
     "Sample context to run the placement against - any of current_item_id, category_id, collection_id, user_id, anonymous_id, session_id, cart_item_ids, exclude_item_ids (products other blocks of the page already show), locale, custom_context.",
   );
 

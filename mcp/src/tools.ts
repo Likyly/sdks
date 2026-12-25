@@ -151,7 +151,7 @@ export function createLikylyServer(client: LikylyClient, options: LikylyServerOp
       recommendation_id: z.string().max(128).optional(),
       placement: z.string().max(128).optional(),
       quantity: z.number().int().min(0).optional(),
-      properties: z.record(z.unknown()).optional().describe("Free-form JSON: price, currency, order_id, revenue, ..."),
+      properties: z.record(z.string(), z.unknown()).optional().describe("Free-form JSON: price, currency, order_id, revenue, ..."),
       event_id: z.string().max(255).optional(),
     },
     async ({ product_type, event_type, ...event }) => {
