@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/Likyly/sdks/compare/java-v1.1.0...java-v1.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **java:** jackson-databind 2.18.13 - closes the 12 security advisories open on 2.17.2 ([2ba1b90](https://github.com/Likyly/sdks/commit/2ba1b90371b38b6e0c49d2912133e02552e2ee51))
+
 ## [1.1.0](https://github.com/Likyly/sdks/compare/java-v1.0.2...java-v1.1.0) (2026-12-14)
 
 

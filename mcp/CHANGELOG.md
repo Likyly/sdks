@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.15.1](https://github.com/Likyly/sdks/compare/mcp-v0.15.0...mcp-v0.15.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **mcp:** calls refused by the gateway's burst limit are sent again after a short wait, instead of failing with "Unexpected token '&lt;'" ([4ad69c7](https://github.com/Likyly/sdks/commit/4ad69c72f02056c3623fe3facd7d9bc88c5207d9))
+* **mcp:** shorter chat instructions (ChatGPT, Claude) - only the order of the tools and the shared rules (no secret in the conversation, plan limits, ask before deleting), no more repeated tool details or tone line. OpenAI reviews the instructions with each tool update and held create_data_source's update on them ("These server instructions need further review") ([d4fd451](https://github.com/Likyly/sdks/commit/d4fd4519d643daea84240924689f3e885eed917e))
+* **mcp:** zod 4.6.7 - closes the memory exhaustion advisory on zod &lt; 4.6.6 ([6e24ada](https://github.com/Likyly/sdks/commit/6e24adae7da588648534ac2f124b0c237a78d8c7))
+
 ## [0.15.0](https://github.com/Likyly/sdks/compare/mcp-v0.14.0...mcp-v0.15.0) (2026-12-20)
 
 
